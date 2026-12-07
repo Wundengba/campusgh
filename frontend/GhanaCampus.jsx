@@ -1,5 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useContext, useMemo, useRef } from "react";
 import { supabase } from "./src/lib/supabaseClient.js";
+import { getGoogleOAuthRedirectUrl } from "./src/utils/googleAuth.js";
+import { getStudentLoginEmail } from "./src/utils/studentIdAuth.js";
 import { extractDocumentText, getDocumentTitle } from "./src/utils/documentImport.js";
 import { Ico } from "./src/components/Ico.jsx";
 import { Topbar } from "./src/components/Topbar.jsx";
@@ -20718,97 +20720,142 @@ function GhanaCampus() {
     }
   };
 
-  const login = async (portal, user, password) => {
+  const signInWithStudentIdPassword = async ({ studentId, password }) => {
     if (!supabase) {
-      return { ok: false, error: "Supabase is not configured for sign-in." };
+      return { ok: false, error: "Student ID sign-in is unavailable. Please try again later." };
     }
 
-    if (portal === "student") {
-      const studentIndex = String(user.index || "").trim().toUpperCase();
-      if (!/^(?:CG-[A-Z]{2}\d{9,}|CG-\d{10}|\d{12})$/.test(studentIndex)) {
-        return {
-          ok: false,
-          error: "Enter a valid region-based CG- Student ID or a legacy 12-digit ID.",
-        };
-      }
-
-      const studentEmail =
-        `student-${studentIndex}@students.campusghana.invalid`;
-      const { data: authData, error: authError } =
-        await supabase.auth.signInWithPassword({
-          email: studentEmail,
-          password,
-        });
-      if (authError || !authData?.user) {
-        return { ok: false, error: "Invalid student ID or password." };
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("id, role")
-        .eq("id", authData.user.id)
-        .maybeSingle();
-      if (
-        profileError ||
-        !profile ||
-        normalizeRoleKey(profile.role) !== "student"
-      ) {
-        await supabase.auth.signOut();
-        return {
-          ok: false,
-          error: "This student account has not been provisioned. Contact your school administrator.",
-        };
-      }
-
-      const { data: studentRecord, error: studentError } = await supabase
-        .from("students")
-        .select("id, index_number, index")
-        .eq("auth_user_id", authData.user.id)
-        .maybeSingle();
-      const linkedIndex = String(
-        studentRecord?.index_number || studentRecord?.index || "",
-      );
-      if (
-        studentError ||
-        !studentRecord ||
-        linkedIndex !== studentIndex
-      ) {
-        await supabase.auth.signOut();
-        return {
-          ok: false,
-          error: "This student ID is not linked to the signed-in account. Contact your school administrator.",
-        };
-      }
-
-      await hydrateSessionFromSupabase(authData.user);
-      return { ok: true };
+    const email = getStudentLoginEmail(studentId);
+    if (!email || !password) {
+      return { ok: false, error: "Student ID or password is incorrect." };
     }
 
-    const { data: authData, error: authError } =
-      await supabase.auth.signInWithPassword({
-        email: user.email,
-        password,
-      });
-    if (authError || !authData?.user) {
-      return { ok: false, error: authError?.message || "Sign in failed." };
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      if (error.status === 429) {
+        return { ok: false, error: "Too many sign-in attempts. Wait a moment and try again." };
+      }
+      if (error.name === "AuthRetryableFetchError"
+        || error.status === 0
+        || (typeof error.status === "number" && error.status >= 500)) {
+        return { ok: false, error: "Sign-in is temporarily unavailable. Please try again." };
+      }
+      return { ok: false, error: "Student ID or password is incorrect." };
+    }
+    if (!data?.user) {
+      return { ok: false, error: "Sign-in could not be completed. Please try again." };
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("id", authData.user.id)
-      .maybeSingle();
-    if (profileError || !profile) {
-      await supabase.auth.signOut();
+    const restored = await hydrateSessionFromSupabase(data.user);
+    if (!restored) {
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) console.error("Could not clear an incomplete student sign-in:", signOutError.message);
       return {
         ok: false,
-        error: "This account has no approved portal profile. Ask an administrator to provision its role.",
+        error: "Your student account could not be loaded. Contact support for help.",
       };
     }
-
-    await hydrateSessionFromSupabase();
     return { ok: true };
+  };
 
+  const signInWithPhonePassword = async ({ phone, password }) => {
+    if (!supabase) {
+      return { ok: false, error: "Phone sign-in is unavailable. Please try again later." };
+    }
+    if (typeof phone !== "string" || !phone.trim() || !password) {
+      return { ok: false, error: "Phone number or password is incorrect." };
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      phone: phone.trim(),
+      password,
+    });
+    if (error) {
+      if (error.status === 429) {
+        return { ok: false, error: "Too many sign-in attempts. Wait a moment and try again." };
+      }
+      if (error.name === "AuthRetryableFetchError"
+        || error.status === 0
+        || (typeof error.status === "number" && error.status >= 500)) {
+        return { ok: false, error: "Sign-in is temporarily unavailable. Please try again." };
+      }
+      return { ok: false, error: "Phone number or password is incorrect." };
+    }
+    if (!data?.user) {
+      return { ok: false, error: "Sign-in could not be completed. Please try again." };
+    }
+
+    const restored = await hydrateSessionFromSupabase(data.user);
+    if (!restored) {
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) console.error("Could not clear an incomplete phone sign-in:", signOutError.message);
+      return {
+        ok: false,
+        error: "Your student account could not be loaded. Contact support for help.",
+      };
+    }
+    return { ok: true };
+  };
+
+  const signInWithEmailPassword = async ({ email, password }) => {
+    if (!supabase) {
+      return { ok: false, error: "Email sign-in is unavailable. Please try again later." };
+    }
+    if (typeof email !== "string" || !email.trim() || !password) {
+      return { ok: false, error: "Email or password is incorrect." };
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      if (error.status === 429) {
+        return { ok: false, error: "Too many sign-in attempts. Wait a moment and try again." };
+      }
+      if (error.name === "AuthRetryableFetchError"
+        || error.status === 0
+        || (typeof error.status === "number" && error.status >= 500)) {
+        return { ok: false, error: "Sign-in is temporarily unavailable. Please try again." };
+      }
+      return { ok: false, error: "Email or password is incorrect." };
+    }
+    if (!data?.user) {
+      return { ok: false, error: "Sign-in could not be completed. Please try again." };
+    }
+
+    const restored = await hydrateSessionFromSupabase(data.user);
+    if (!restored) {
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) console.error("Could not clear an incomplete email sign-in:", signOutError.message);
+      return {
+        ok: false,
+        error: "Your account could not be loaded. Contact support for help.",
+      };
+    }
+    return { ok: true };
+  };
+
+  const signInWithGoogle = async () => {
+    if (!supabase) {
+      return { ok: false, error: "Supabase is not configured for Google sign-in." };
+    }
+
+    const redirectTo = getGoogleOAuthRedirectUrl();
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo,
+        queryParams: {
+          prompt: "select_account",
+        },
+      },
+    });
+    if (error) {
+      console.error("Could not start Google sign-in:", error);
+      return { ok: false, error: error.message || "Google sign-in could not be started." };
+    }
+    return { ok: true };
   };
 
   const registerStudent = async (details) => {
@@ -20937,7 +20984,13 @@ function GhanaCampus() {
         </div>
       ) : !session ? (
         <Suspense fallback={<div className="portal-loading" role="status"><div className="loading-spinner" /><p>Loading sign in </p></div>}>
-          <Landing onSelect={login} onCreateAccount={registerStudent} />
+          <Landing
+            onCreateAccount={registerStudent}
+            onStudentIdPasswordLogin={signInWithStudentIdPassword}
+            onPhonePasswordLogin={signInWithPhonePassword}
+            onEmailPasswordLogin={signInWithEmailPassword}
+            onGoogleAuth={signInWithGoogle}
+          />
         </Suspense>
       ) : session.portal === "admin" ? (
         <AdminPortal

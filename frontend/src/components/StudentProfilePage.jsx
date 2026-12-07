@@ -19,6 +19,7 @@ import {
 import { buildVerificationCallbackMessage } from "../utils/verificationPayments.js";
 import { resizeStudentPhoto } from "../utils/studentPhoto.js";
 import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
+import { PasswordVisibilityInput } from "./PasswordVisibilityInput.jsx";
 import "./VerificationApplications.css";
 import "./StudentProfilePage.css";
 
@@ -1680,8 +1681,8 @@ export function StudentProfile({
             <summary><span><span className="student-profile-eyebrow">ACCOUNT SECURITY</span><strong>Change password</strong></span><span className="student-profile-security-hint">Keep your account secure</span></summary>
             <p>Use a password with at least 10 characters. Your password is private and should not be shared.</p>
             <div className="student-profile-form-grid">
-              <label>New password<input type="password" autoComplete="new-password" minLength={10} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
-              <label>Confirm new password<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+              <label>New password<PasswordVisibilityInput autoComplete="new-password" minLength={10} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+              <label>Confirm new password<PasswordVisibilityInput autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
             </div>
             <button className="student-profile-edit-button" type="button" onClick={changePassword} disabled={savingPassword || !newPassword || !confirmPassword}>{savingPassword ? "Changing password..." : "Update password"}</button>
             {passwordMessage && <div className="student-profile-message" role="status">{passwordMessage}</div>}

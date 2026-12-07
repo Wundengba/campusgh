@@ -1,24 +1,30 @@
 {
-  "name": "Campus Ghana",
+  "name": "CampusGhana",
   "short_name": "CampusGhana",
-  "description": "School management and BECE mock placement platform.",
+  "description": "Student learning, academic progress, and school community platform.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0f172a",
-  "theme_color": "#1a56db",
+  "background_color": "#fbf6ed",
+  "theme_color": "#763548",
   "icons": [
     {
-      "src": "/icons/campus-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/campusghana-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/campus-icon-maskable.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/campusghana-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/campusghana-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ]

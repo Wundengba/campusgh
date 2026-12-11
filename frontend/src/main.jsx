@@ -3,6 +3,10 @@ import { createRoot } from "react-dom/client";
 
 import { NotificationProvider } from "./components/NotificationSystem.jsx";
 import { NetworkStatusBanner } from "./components/NetworkStatusBanner.jsx";
+import { AppErrorBoundary } from "./components/AppErrorBoundary.jsx";
+import { PwaUpdateBanner } from "./components/PwaUpdateBanner.jsx";
+import { PageLoadingSkeleton } from "./components/PageLoadingSkeleton.jsx";
+import "./components/PageLoadingSkeleton.css";
 
 const GhanaCampus = lazy(() => import("./App.jsx"));
 
@@ -18,11 +22,17 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <NotificationProvider>
-      <NetworkStatusBanner />
-      <Suspense fallback={<div role="status">Loading Campus Ghana...</div>}>
-        <GhanaCampus />
-      </Suspense>
-    </NotificationProvider>
+    <AppErrorBoundary>
+      <NotificationProvider>
+        <a href="#main-content" className="skip-link">Skip to main content</a>
+        <NetworkStatusBanner />
+        <PwaUpdateBanner />
+        <main id="main-content">
+          <Suspense fallback={<PageLoadingSkeleton title="Campus Ghana" />}>
+            <GhanaCampus />
+          </Suspense>
+        </main>
+      </NotificationProvider>
+    </AppErrorBoundary>
   </StrictMode>
 );

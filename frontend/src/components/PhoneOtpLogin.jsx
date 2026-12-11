@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
-import { resolveStudentLoginIdentifier } from "../utils/studentIdAuth.js";
-import { PasswordVisibilityInput } from "./PasswordVisibilityInput.jsx";
+import { getValidInternationalPhone } from "../utils/internationalPhone.js";
 import "./PhoneOtpLogin.css";
 
 export function PhoneOtpLogin({
-  onStudentIdPasswordLogin,
-  onPhonePasswordLogin,
-  onEmailPasswordLogin,
+  onSendSignInOtp,
+  onVerifySignInOtp,
   onSignup,
-  onGoogleAuth,
 }) {
-  const [loginMethod, setLoginMethod] = useState("student");
-  const [studentIdentifier, setStudentIdentifier] = useState("");
-  const [emailInput, setEmailInput] = useState("");
-  const [password, setPassword] = useState("");
+  const [stage, setStage] = useState("phone");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [pendingPhone, setPendingPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -23,222 +21,173 @@ export function PhoneOtpLogin({
     return () => window.clearTimeout(timeoutId);
   }, [error]);
 
-  const signInWithStudentPassword = async (event) => {
+  const sendCode = async (event) => {
     event.preventDefault();
-    const loginIdentifier = resolveStudentLoginIdentifier(studentIdentifier);
-    if (!loginIdentifier || !password) {
-      setError("Enter a valid Student ID or phone number and password.");
+    const phone = getValidInternationalPhone(phoneInput, "GH");
+    if (!phone || !phone.startsWith("+233")) {
+      setError("Enter a valid Ghanaian phone number.");
+      return;
+    }
+
+    setError("");
+    setStatus("");
+    setLoading(true);
+    try {
+      const result = await onSendSignInOtp?.({ phone });
+      if (!result?.ok) {
+        if (result?.deliveryMayHaveOccurred) {
+          setStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+        } else {
+          setError(result?.error || "A sign-in code could not be sent.");
+        }
+        return;
+      }
+      setPendingPhone(phone);
+      setCode("");
+      setStatus("Verification code sent.");
+      setStage("verify");
+    } catch {
+      setStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyCode = async (event) => {
+    event.preventDefault();
+    const token = code.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setError("Enter the six-digit verification code.");
       return;
     }
 
     setError("");
     setLoading(true);
     try {
-      const result = loginIdentifier.type === "student-id"
-        ? await onStudentIdPasswordLogin?.({
-          studentId: loginIdentifier.value,
-          password,
-        })
-        : await onPhonePasswordLogin?.({
-          phone: loginIdentifier.value,
-          password,
-        });
+      const result = await onVerifySignInOtp?.({ phone: pendingPhone, token });
       if (!result?.ok) {
-        setError(result?.error || "Student ID, phone number, or password is incorrect.");
+        setError(result?.error || "The verification code could not be confirmed.");
       }
-    } catch (loginError) {
-      setError(loginError instanceof Error
-        ? loginError.message
-        : "Sign-in could not be completed. Please try again.");
+    } catch (verifyError) {
+      setError(verifyError instanceof Error
+        ? verifyError.message
+        : "The verification code could not be confirmed. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
-  const signInWithEmailPassword = async (event) => {
-    event.preventDefault();
-    if (!emailInput.trim() || !password) {
-      setError("Enter your email address and password.");
-      return;
-    }
-
+  const resendCode = async () => {
     setError("");
+    setStatus("");
     setLoading(true);
     try {
-      const result = await onEmailPasswordLogin?.({
-        email: emailInput.trim(),
-        password,
-      });
+      const result = await onSendSignInOtp?.({ phone: pendingPhone });
       if (!result?.ok) {
-        setError(result?.error || "Email or password is incorrect.");
+        if (result?.deliveryMayHaveOccurred) {
+          setStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+        } else {
+          setError(result?.error || "A new sign-in code could not be sent.");
+        }
+        return;
       }
-    } catch (loginError) {
-      setError(loginError instanceof Error
-        ? loginError.message
-        : "Sign-in could not be completed. Please try again.");
+      setCode("");
+      setStatus("A new verification code was sent.");
+    } catch {
+      setStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
     } finally {
       setLoading(false);
     }
-  };
-
-  const startGoogleAuth = async () => {
-    setError("");
-    setLoading(true);
-    try {
-      const result = await onGoogleAuth?.();
-      if (!result?.ok) {
-        setError(result?.error || "Google sign-in could not be started.");
-      }
-    } catch (googleError) {
-      setError(googleError instanceof Error
-        ? googleError.message
-        : "Google sign-in could not be started.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const selectLoginMethod = (method) => {
-    setLoginMethod(method);
-    setPassword("");
-    setError("");
   };
 
   return (
     <section className="phone-otp-panel">
       <header className="phone-otp-heading">
-        <h2>{loginMethod === "email" ? "Admin sign in" : "Sign in"}</h2>
-        <div className="phone-otp-method-switch" role="group" aria-label="Sign-in method">
-          {[
-            ["student", "Student ID / phone"],
-            ["email", "Admin email"],
-          ].map(([method, label]) => (
-            <button
-              type="button"
-              key={method}
-              className={loginMethod === method ? "active" : ""}
-              aria-pressed={loginMethod === method}
-              onClick={() => selectLoginMethod(method)}
-              disabled={loading}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <h2>{stage === "verify" ? "Verify your phone" : "Sign in with phone"}</h2>
+        {stage === "verify" && (
+          <>
+            <p>Enter the six-digit code sent to {pendingPhone}.</p>
+          </>
+        )}
       </header>
+      {status && <p className="phone-otp-status" role="status">{status}</p>}
       {error && (
         <p className="alert alert-danger phone-otp-error" role="alert">
           <strong>CampusGhana</strong>
           <span>{error}</span>
         </p>
       )}
-      {loginMethod === "student" ? (
-        <form className="phone-otp-form" onSubmit={signInWithStudentPassword} noValidate>
-          <label className="student-id-login-field">
-            <span>Student ID or phone number</span>
+      {stage === "phone" ? (
+        <form className="phone-otp-form" onSubmit={sendCode} noValidate>
+          <label className="phone-otp-field">
+            <span>Ghana phone number</span>
             <input
-              type="text"
-              value={studentIdentifier}
+              type="tel"
+              value={phoneInput}
               onChange={(event) => {
-                setStudentIdentifier(event.target.value);
+                setPhoneInput(event.target.value);
                 setError("");
               }}
-              autoComplete="username"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck={false}
-              placeholder="Student ID or phone number"
+              autoComplete="tel"
+              inputMode="tel"
+              placeholder="024 123 4567"
+              aria-label="Ghana phone number"
+              maxLength={24}
               required
               disabled={loading}
             />
           </label>
-          <p className="student-login-hint">For international numbers, include the + country code.</p>
-          <label className="student-id-login-field">
-            <span>Password</span>
-            <PasswordVisibilityInput
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                setError("");
-              }}
-              autoComplete="current-password"
-              required
-              disabled={loading}
-            />
-          </label>
+          <button className="btn-primary phone-otp-submit" type="submit" disabled={loading}>
+            {loading ? "Sending code..." : "Send sign-in code"}
+          </button>
           <button
-            className="btn-primary phone-otp-submit"
-            type="submit"
-            disabled={loading || (!onStudentIdPasswordLogin && !onPhonePasswordLogin)}
+            className="phone-otp-create-account"
+            type="button"
+            onClick={onSignup}
+            disabled={loading}
           >
-            {loading ? "Signing in..." : "Sign in"}
+            <strong>Create an account</strong>
           </button>
         </form>
       ) : (
-        <form className="phone-otp-form" onSubmit={signInWithEmailPassword} noValidate>
-          <label className="student-id-login-field">
-            <span>Email address</span>
+        <form className="phone-otp-form" onSubmit={verifyCode} noValidate>
+          <label className="phone-otp-field">
+            <span>Verification code</span>
             <input
-              type="email"
-              value={emailInput}
-              onChange={(event) => {
-                setEmailInput(event.target.value);
-                setError("");
-              }}
-              autoComplete="username"
-              autoCapitalize="none"
-              autoCorrect="off"
+              type="text"
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              placeholder="6-digit code"
+              aria-label="Six-digit verification code"
+              maxLength={6}
               required
               disabled={loading}
             />
           </label>
-          <label className="student-id-login-field">
-            <span>Password</span>
-            <PasswordVisibilityInput
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                setError("");
-              }}
-              autoComplete="current-password"
-              required
-              disabled={loading}
-            />
-          </label>
+          <button className="btn-primary phone-otp-submit" type="submit" disabled={loading}>
+            {loading ? "Verifying..." : "Verify and sign in"}
+          </button>
+          <button type="button" className="phone-otp-secondary" onClick={resendCode} disabled={loading}>
+            Resend code
+          </button>
           <button
-            className="btn-primary phone-otp-submit"
-            type="submit"
-            disabled={loading || !onEmailPasswordLogin}
+            type="button"
+            className="phone-otp-secondary"
+            onClick={() => {
+              setCode("");
+              setStatus("");
+              setError("");
+              setStage("phone");
+            }}
+            disabled={loading}
           >
-            {loading ? "Signing in..." : "Sign in"}
+            Change phone number
           </button>
         </form>
       )}
-      <>
-        <div className="phone-otp-divider"><span>or</span></div>
-        <button
-          className="google-auth-button"
-          type="button"
-          onClick={startGoogleAuth}
-          disabled={loading || !onGoogleAuth}
-        >
-          <svg className="gmail-auth-icon" viewBox="0 0 18 18" aria-hidden="true">
-            <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.143 4.143 0 0 1-1.796 2.717v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.615z" />
-            <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.909-2.258c-.806.54-1.835.861-3.047.861-2.345 0-4.329-1.583-5.04-3.714H.957v2.332A9 9 0 0 0 9 18z" />
-            <path fill="#FBBC05" d="M3.96 10.709A5.42 5.42 0 0 1 3.682 9c0-.592.102-1.169.278-1.709V4.959H.957A9 9 0 0 0 0 9c0 1.452.347 2.827.957 4.041l3.003-2.332z" />
-            <path fill="#EA4335" d="M9 3.58c1.322 0 2.508.454 3.44 1.344l2.581-2.581C13.463.892 11.426 0 9 0A9 9 0 0 0 .957 4.959L3.96 7.291C4.671 5.16 6.655 3.58 9 3.58z" />
-          </svg>
-          Continue with Gmail
-        </button>
-        <button
-          className="phone-otp-create-account"
-          type="button"
-          onClick={onSignup}
-          disabled={loading}
-        >
-          New to CampusGhana? <strong>Create an account</strong>
-        </button>
-      </>
     </section>
   );
 }

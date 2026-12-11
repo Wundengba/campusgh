@@ -11,6 +11,10 @@ test("builds the provisioned Supabase alias from supported Student ID formats", 
     "student-CG-AB123456789@students.campusghana.invalid",
   );
   assert.equal(
+    getStudentLoginEmail("cg-na011226001"),
+    "student-CG-NA011226001@students.campusghana.invalid",
+  );
+  assert.equal(
     getStudentLoginEmail(" CG-1234567890 "),
     "student-CG-1234567890@students.campusghana.invalid",
   );

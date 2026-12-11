@@ -6,6 +6,60 @@
   padding: clamp(18px, 3vw, 32px);
 }
 
+.student-push-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 17px 19px;
+  border: 1px solid #dce9df;
+  border-radius: 15px;
+  background: linear-gradient(115deg, #f3faf5, #fff 72%);
+}
+
+.student-push-settings > div:first-child > span {
+  color: #6a8571;
+  font-size: .64rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.student-push-settings h2 {
+  margin: 4px 0 5px;
+  color: #294333;
+  font-size: .98rem;
+}
+
+.student-push-settings p {
+  margin: 0;
+  color: #68786d;
+  font-size: .76rem;
+  line-height: 1.5;
+}
+
+.student-push-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.student-push-settings-actions > p {
+  flex-basis: 100%;
+  text-align: right;
+}
+
+.student-push-settings .student-push-settings-error {
+  grid-column: 1 / -1;
+  color: #9b3333;
+}
+
+.student-push-settings .student-push-settings-message {
+  grid-column: 1 / -1;
+  color: #36784a;
+}
+
 .student-notifications-header {
   display: flex;
   align-items: center;
@@ -319,6 +373,27 @@ body.dark-mode .student-campus-announcements {
   border-color: #33443a;
 }
 
+body.dark-mode .student-push-settings {
+  border-color: #3a5140;
+  background: linear-gradient(115deg, #1d3022, #1a241d 72%);
+}
+
+body.dark-mode .student-push-settings h2 {
+  color: #dce8df;
+}
+
+body.dark-mode .student-push-settings p {
+  color: #aab8ad;
+}
+
+body.dark-mode .student-push-settings .student-push-settings-error {
+  color: #f0aaaa;
+}
+
+body.dark-mode .student-push-settings .student-push-settings-message {
+  color: #a7d4ad;
+}
+
 body.dark-mode .student-notifications-heading h1,
 body.dark-mode .student-campus-announcements-heading h2,
 body.dark-mode .student-campus-announcement > strong {
@@ -412,6 +487,20 @@ body.dark-mode .student-campus-announcement > p {
     flex-wrap: wrap;
     gap: 12px;
     padding-bottom: 15px;
+  }
+
+  .student-push-settings {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    padding: 15px;
+  }
+
+  .student-push-settings-actions {
+    justify-content: flex-start;
+  }
+
+  .student-push-settings-actions > p {
+    text-align: left;
   }
 
   .student-notifications-back {

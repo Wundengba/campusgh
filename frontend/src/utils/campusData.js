@@ -1,4 +1,5 @@
 import { getGrade } from "../config/campusConfig.js";
+import { getUserDisplayName } from "./userDisplayName.js";
 
 export function isProfilesTableMissingError(error) {
   if (!error) return false;
@@ -205,7 +206,7 @@ export function normalizeScoreRow(row, studentsMap, i = 0) {
   const student = studentsMap.get(String(row?.student_id || "")) || studentsMap.get(String(row?.index_number || "")) || null;
   return {
     id: row?.id ?? i + 1,
-    studentName: student?.full_name || row?.student_name || "Student",
+    studentName: getUserDisplayName(student, row?.student_name || "Student"),
     index: row?.index_number || student?.index || student?.index_number || "-",
     className: student?.class || student?.class_name || "-",
     subject: row?.subject || "General",
@@ -219,7 +220,7 @@ export function normalizeResultRow(row, studentsMap, i = 0) {
   const student = studentsMap.get(String(row?.student_id || "")) || studentsMap.get(String(row?.index_number || "")) || null;
   return {
     id: row?.id ?? i + 1,
-    studentName: student?.full_name || row?.student_name || "Student",
+    studentName: getUserDisplayName(student, row?.student_name || "Student"),
     index: row?.index_number || student?.index || student?.index_number || "-",
     averageScore: Number(row?.average_score ?? 0),
     aggregate: Number(row?.aggregate ?? student?.aggregate ?? 0),
@@ -253,8 +254,8 @@ export function summarizeSelectionRecord(row, studentsMap) {
   const parseStatus = picks.length > 0 ? "ok" : "no_picks";
   return {
     id: row?.id,
-    studentName: student?.full_name || student?.name || row?.student_name || row?.user_email || "Student",
-    user_email: row?.user_email || student?.email || ((student?.full_name || student?.name) && student?.index ? `${student?.full_name || student?.name} (${student?.index})` : "Student"),
+    studentName: getUserDisplayName(student, row?.student_name || row?.user_email || "Student"),
+    user_email: row?.user_email || student?.email || (getUserDisplayName(student) && student?.index ? `${getUserDisplayName(student)} (${student.index})` : "Student"),
     index_number: row?.index_number || student?.index || student?.index_number || "-",
     aggregate: row?.aggregate ?? student?.aggregate ?? "-",
     first: first?.name || "-",
@@ -313,7 +314,7 @@ export function buildRecentActivity({ students, selections, fees, events }) {
     if (timestamp == null) return;
     items.push({
       id: `student-${student?.id || student?.index || Math.random()}`,
-      text: `New student enrolled: ${student?.full_name || student?.name || "Student"}`,
+      text: `New student enrolled: ${getUserDisplayName(student, "Student")}`,
       time: timestamp,
       dot: "#1d4ed8",
     });

@@ -7,6 +7,7 @@ import {
 
 test("normalizes national numbers using the selected calling country", () => {
   assert.equal(getValidInternationalPhone("024 123 4567", "GH"), "+233241234567");
+  assert.equal(getValidInternationalPhone("0241234567", "GH"), "+233241234567");
   assert.equal(getValidInternationalPhone("(202) 555-0123", "US"), "+12025550123");
 });
 

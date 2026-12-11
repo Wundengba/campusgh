@@ -1,4 +1,5 @@
 import { calculateRegisteredCourseCgpa } from "./courseCgpa.js";
+import { getUserDisplayName } from "./userDisplayName.js";
 
 export const DEFAULT_STUDENT_PROFILE_PORTFOLIO = Object.freeze({
   goal_title: "",
@@ -12,7 +13,6 @@ export const DEFAULT_STUDENT_PROFILE_PORTFOLIO = Object.freeze({
   share_projects: false,
   share_achievements: false,
   share_institution: false,
-  share_education_level: false,
   share_public: false,
 });
 
@@ -108,6 +108,35 @@ export const buildStudentCoursePortfolio = ({
     .reduce((total, course) => total + course.completedCount, 0);
   const totalChapters = registeredCourses
     .reduce((total, course) => total + course.totalLessons, 0);
+  const quizAttemptsByMonth = new Map();
+  quizAttempts.forEach((attempt) => {
+    const date = new Date(attempt?.created_at);
+    const percentage = Number(attempt?.percentage);
+    if (
+      Number.isNaN(date.getTime()) ||
+      !Number.isFinite(percentage) ||
+      percentage < 0 ||
+      percentage > 100
+    ) return;
+    const monthKey = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    const month = quizAttemptsByMonth.get(monthKey) || { total: 0, count: 0 };
+    month.total += percentage;
+    month.count += 1;
+    quizAttemptsByMonth.set(monthKey, month);
+  });
+  const quizTrend = [...quizAttemptsByMonth.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .slice(-8)
+    .map(([monthKey, month]) => {
+      const [year, monthNumber] = monthKey.split("-").map(Number);
+      return {
+        monthKey,
+        label: new Intl.DateTimeFormat("en", { month: "short", year: "2-digit" })
+          .format(new Date(Date.UTC(year, monthNumber - 1, 1))),
+        score: Math.round(month.total / month.count),
+        attemptCount: month.count,
+      };
+    });
   const certificateRows = [...certificatesByEnrollment.values()]
     .sort((left, right) => Date.parse(right.issued_at) - Date.parse(left.issued_at));
 
@@ -118,6 +147,7 @@ export const buildStudentCoursePortfolio = ({
     completedChapters,
     totalChapters,
     cgpa: gpa.cgpa,
+    quizTrend,
   };
 };
 
@@ -141,20 +171,9 @@ export const calculateProfileGoalProgress = (goal, metrics) => {
   };
 };
 
-export const getStudentProfileCompletenessItems = (
-  student,
-  schoolLinkedStudent = true,
-  fallbackName = "",
-) => {
+export const getStudentProfileCompletenessItems = (student, fallbackName = "") => {
   const items = [
-    { key: "full_name", label: "Full name", value: student?.full_name || fallbackName, editable: false },
-    { key: "student_id", label: "Student ID", value: student?.index || student?.index_number, editable: false },
-    { key: "education_level", label: "Education level", value: student?.class, editable: true },
-    ...(schoolLinkedStudent
-      ? [{ key: "institution", label: "School or institution", value: student?.institution, editable: true }]
-      : []),
-    { key: "region", label: "Region", value: student?.region, editable: true },
-    { key: "district", label: "District", value: student?.district, editable: true },
+    { key: "username", label: "Username", value: getUserDisplayName(student, fallbackName), editable: false },
     { key: "gender", label: "Gender", value: student?.gender, editable: false },
     { key: "date_of_birth", label: "Date of birth", value: student?.date_of_birth, editable: false },
     { key: "contact_email", label: "Contact email", value: student?.contact_email, editable: true },

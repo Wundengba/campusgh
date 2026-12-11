@@ -62,12 +62,6 @@
   font-size: .9rem;
 }
 
-.signup-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
 .signup-field {
   display: flex;
   min-width: 0;
@@ -211,62 +205,6 @@
   opacity: 1;
 }
 
-.signup-photo-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 20px;
-}
-
-.signup-photo-preview,
-.signup-photo-placeholder {
-  width: 68px;
-  height: 68px;
-  flex: 0 0 68px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.signup-photo-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px dashed #9aaccb;
-  background: #f8fafc;
-  color: #64748b;
-  font-size: .85rem;
-}
-
-.signup-photo-field {
-  flex: 1;
-}
-
-.signup-box .signup-photo-field input[type="file"] {
-  min-height: 48px;
-  padding: 7px;
-  color: #475569;
-  font-size: .875rem;
-}
-
-.signup-photo-field input[type="file"]::file-selector-button {
-  min-height: 32px;
-  margin-right: 10px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: #eaf0ff;
-  color: #1948a8;
-  cursor: pointer;
-  font: inherit;
-}
-
-.signup-photo-field small {
-  color: #64748b;
-  font-size: .78rem;
-  font-weight: 450;
-  line-height: 1.45;
-}
-
 .signup-submit {
   margin-top: 16px;
 }
@@ -388,15 +326,6 @@
     padding: 24px 20px;
   }
 
-  .signup-grid {
-    grid-template-columns: 1fr;
-    gap: 15px;
-  }
-
-  .signup-photo-row {
-    align-items: flex-start;
-  }
-
   .signup-intro h2,
   .signup-success h2 {
     font-size: 1.2rem;
@@ -407,15 +336,6 @@
   .landing.landing-signup .landing-box.signup-box {
     max-height: none;
     padding: 16px 12px;
-  }
-
-  .signup-photo-row {
-    display: grid;
-    grid-template-columns: 68px minmax(0, 1fr);
-  }
-
-  .signup-photo-field {
-    min-width: 0;
   }
 
   .signup-legal-links {
@@ -467,20 +387,8 @@
   box-shadow: var(--campus-focus, 0 0 0 3px rgba(118, 53, 72, .18));
 }
 
-.signup-box .signup-field small,
-.signup-photo-field small {
+.signup-box .signup-field small {
   color: var(--text3, #708078);
-}
-
-.signup-photo-placeholder {
-  border-color: var(--border, #e8eee9);
-  background: var(--bg, #f8faf8);
-  color: var(--text3, #708078);
-}
-
-.signup-photo-field input[type="file"]::file-selector-button {
-  background: var(--primary-l, #f5e8dc);
-  color: var(--primary-d, #542437);
 }
 
 .signup-core-confirmation {
@@ -508,6 +416,66 @@
   border-color: var(--border, #e8eee9);
   border-radius: 10px;
   background: var(--bg, #f8faf8);
+}
+
+.signup-username-input {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border, #e8eee9);
+  border-radius: 9px;
+  background: var(--surface, #fff);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.signup-username-input:focus-within {
+  border-color: var(--primary, #763548);
+  box-shadow: var(--campus-focus, 0 0 0 3px rgba(118, 53, 72, .18));
+}
+
+.signup-box .signup-field .signup-username-input input {
+  min-height: 52px;
+  padding-left: 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.signup-username-input > span {
+  padding-left: 14px;
+  color: var(--text3, #708078);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.signup-box .signup-field .signup-username-input input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.signup-box .signup-field input.signup-date-input {
+  min-height: 56px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--surface, #fff) 0%, var(--bg, #f8faf8) 100%);
+  color-scheme: light;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: .015em;
+}
+
+.signup-box .signup-field input.signup-date-input::-webkit-calendar-picker-indicator {
+  width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  cursor: pointer;
+  opacity: .72;
+}
+
+.signup-box .signup-field input.signup-date-input:focus {
+  background: var(--surface, #fff);
 }
 
 .signup-student-id span {
@@ -550,49 +518,6 @@
   transform: none;
 }
 
-.signup-google-divider {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 10px;
-  color: var(--text3, #708078);
-  font-size: 0.78rem;
-}
-
-.signup-google-divider::before,
-.signup-google-divider::after {
-  content: "";
-  height: 1px;
-  background: var(--border, #e5ece7);
-}
-
-.signup-google-button {
-  min-height: 50px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  border: 1px solid var(--border, #dfe6e1);
-  border-radius: 9px;
-  background: var(--surface, #fff);
-  color: var(--text, #1d2c27);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.signup-google-button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.signup-google-button .gmail-auth-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-}
-
 body .landing.landing-signup .signup-intro {
   margin-bottom: 14px;
 }
@@ -608,63 +533,13 @@ body .landing .signup-legal-links {
   padding-left: 26px;
 }
 
-body .landing .signup-google-button {
-  min-height: 46px;
-}
-
 body .landing .signup-back {
   margin-top: 4px;
 }
 
-body .landing .signup-account-note {
-  max-width: 34ch;
-  margin: 0 auto;
-  color: var(--text2, #5e5147);
-  font-size: .86rem;
-  line-height: 1.5;
-}
-
-.signup-photo-details {
-  margin-top: 16px;
-  border: 1px solid var(--border, #eadfce);
-  border-radius: 9px;
-  background: var(--surface, #fffdf8);
-}
-
-.signup-photo-details > summary {
-  display: flex;
-  min-height: 42px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  color: var(--text2, #5e5147);
+.signup-phone-status {
+  margin: 6px auto 0;
+  color: #26734d;
   font-size: .82rem;
   font-weight: 650;
-  cursor: pointer;
-  list-style-position: inside;
-}
-
-.signup-photo-details > summary span {
-  color: var(--text3, #817466);
-  font-size: .72rem;
-  font-weight: 500;
-}
-
-.signup-photo-details[open] > .signup-photo-row {
-  margin: 0;
-  padding: 0 12px 12px;
-}
-
-.signup-details-note {
-  margin: -10px 0 0 28px;
-  color: var(--text3, #817466);
-  font-size: .72rem;
-  line-height: 1.4;
-}
-
-@media (max-width: 620px) {
-  body .landing.landing-signup .signup-details-note {
-    margin-left: 28px;
-  }
 }

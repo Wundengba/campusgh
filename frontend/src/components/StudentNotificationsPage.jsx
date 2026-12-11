@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { IoArrowBack, IoNotificationsOutline } from "react-icons/io5";
 import { supabase } from "../lib/supabaseClient.js";
+import { getSocialNotificationAction } from "../utils/socialNotificationAction.js";
 import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
+import StudentPushSettings from "./StudentPushSettings.jsx";
 import "./StudentNotificationsPage.css";
 
 const formatDate = (value) => {
@@ -12,20 +15,6 @@ const formatDate = (value) => {
 const initialsFor = (name = "") => {
   const initials = String(name).trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "");
   return initials.join("").toUpperCase() || "CG";
-};
-
-const getSocialAction = (notification) => {
-  if (notification.event_type === "report_finalized") return "sent a moderation update";
-  if (notification.event_type === "comment") {
-    return notification.parent_comment_id ? "replied to your comment" : "commented on your post";
-  }
-  if (notification.event_type === "repost") return "reshared your post";
-  const reaction = notification.reaction_type
-    ? notification.reaction_type.charAt(0).toUpperCase() + notification.reaction_type.slice(1)
-    : "a reaction";
-  return notification.comment_id
-    ? `reacted with ${reaction} to your comment`
-    : `reacted with ${reaction} to your post`;
 };
 
 function Avatar({ name, src }) {
@@ -70,13 +59,13 @@ export default function StudentNotificationsPage({
       });
       if (!active) return;
       if (error) {
-        setAuthorError("Verified activity names need database migration 046.");
+        setAuthorError("Verified activity names need migrations 046 and 081 through 083 applied in order.");
         return;
       }
       if ((data || []).some((author) =>
         !Object.prototype.hasOwnProperty.call(author, "is_verified"),
       )) {
-        setAuthorError("Verified activity names need database migration 046.");
+        setAuthorError("Verified activity names need migrations 046 and 081 through 083 applied in order.");
       } else {
         setAuthorError("");
       }
@@ -110,6 +99,7 @@ export default function StudentNotificationsPage({
 
   return (
     <section className="student-notifications-page" aria-labelledby="student-notifications-title">
+      <StudentPushSettings />
       <header className="student-notifications-header">
         <button
           className="student-notifications-back"
@@ -147,16 +137,16 @@ export default function StudentNotificationsPage({
                   type="button"
                   className={`student-notification-card${notification.is_read ? " is-read" : ""}`}
                   key={`social-${notification.id}`}
-                  onClick={() => onOpenSocialNotification(notification)}
+                  onClick={() => onOpenSocialNotification(notification, actor)}
                 >
-                  <Avatar name={actor?.display_name || notification.actor_name} src={actor?.avatar_url} />
+                  <Avatar name={getUserDisplayName(actor, notification.actor_name)} src={actor?.avatar_url} />
                   <span className="student-notification-copy">
                     <span className="student-notification-message">
                       <strong>
-                        {actor?.display_name || notification.actor_name || "A student"}
+                        {getUserDisplayName(actor, notification.actor_name || "A student")}
                         {actor?.is_verified && <StudentVerifiedBadge />}
                       </strong>
-                      <span>{getSocialAction(notification)}</span>
+                      <span>{getSocialNotificationAction(notification)}</span>
                     </span>
                     {notification.comment_preview && (
                       <span className="student-notification-preview">{notification.comment_preview}</span>

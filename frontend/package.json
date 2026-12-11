@@ -7,32 +7,40 @@
     "dev": "vite --port 3000",
     "build": "vite build",
     "test": "node --test",
+    "test:e2e": "playwright test",
     "preview": "vite preview",
     "build:android": "npm run build && npx cap sync android",
+    "build:ios": "npm run build && npx cap sync ios",
     "cap:sync": "npx cap sync",
     "cap:open:android": "npx cap open android",
-    "test:e2e": "playwright test"
+    "cap:open:ios": "npx cap open ios",
+    "assets:mobile": "npx @capacitor/assets generate --ios --android --assetPath assets --iconBackgroundColor=#ffffff --iconBackgroundColorDark=#ffffff --splashBackgroundColor=#ffffff --splashBackgroundColorDark=#ffffff --logoSplashScale=0.65"
   },
   "dependencies": {
-    "@capacitor/android": "^8.3.0",
-    "@capacitor/cli": "^8.3.0",
-    "@capacitor/core": "^8.3.0",
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/cli": "^8.6.0",
+    "@capacitor/core": "^8.6.0",
+    "@capacitor/ios": "^8.6.0",
     "@supabase/supabase-js": "^2.103.0",
+    "@vercel/functions": "^3.12.1",
+    "dompurify": "^3.5.1",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
+    "libphonenumber-js": "^1.13.18",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-icons": "^5.6.0",
-    "libphonenumber-js": "^1.13.18"
+    "react-icons": "^5.6.0"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@playwright/test": "^1.65.2",
     "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^6.4.5",
-    "@playwright/test": "^1.65.2"
+    "vite": "^6.4.5"
   },
   "overrides": {
     "glob": "^14.0.3",
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.4",
+    "tar": "^8.0.5"
   }
 }

@@ -12,7 +12,7 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
   );
 });
 
@@ -41,11 +41,20 @@ self.addEventListener("push", (event) => {
     }
 
     if (!payload || typeof payload !== "object") return;
-    const target = payload.target === "chats" ? "chats" : "announcements";
+    const allowedTargets = ["announcements", "chats", "profile", "social"];
+    const target = allowedTargets.includes(payload.target) ? payload.target : "announcements";
+    const eventTitle = typeof payload.title === "string"
+      ? payload.title.trim().replace(/^campus\s*ghana\b[:\s-]*/i, "").slice(0, 90)
+      : "";
+    const eventBody = typeof payload.body === "string" ? payload.body.trim() : "";
+    const body = [eventTitle, eventBody || "Open the app to view this update."]
+      .filter(Boolean)
+      .join(": ")
+      .slice(0, 220);
     await self.registration.showNotification(
-      typeof payload.title === "string" ? payload.title.slice(0, 90) : "Campus Ghana update",
+      "CampusGhana",
       {
-        body: typeof payload.body === "string" ? payload.body.slice(0, 220) : "Open Campus Ghana to view this update.",
+        body,
         icon: "/icons/campusghana-192.png",
         badge: "/icons/campusghana-192.png",
         data: { target },
@@ -57,7 +66,9 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
-    const target = event.notification.data?.target === "chats" ? "chats" : "announcements";
+    const allowedTargets = ["announcements", "chats", "profile", "social"];
+    const notificationTarget = event.notification.data?.target;
+    const target = allowedTargets.includes(notificationTarget) ? notificationTarget : "announcements";
     const appUrl = new URL("/", self.location.origin);
     appUrl.searchParams.set("pushTarget", target);
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

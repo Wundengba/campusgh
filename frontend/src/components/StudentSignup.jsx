@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { GHANA_DISTRICTS } from "../data/ghanaDistricts.js";
 import {
   getLatestEligibleDateOfBirth,
   MINIMUM_REGISTRATION_AGE,
 } from "../utils/registrationAge.js";
-import { resizeStudentPhotoDataUrl } from "../utils/studentPhoto.js";
-import { getStudentSignupDetailsError } from "../utils/studentSignupValidation.js";
+import { getValidInternationalPhone } from "../utils/internationalPhone.js";
+import {
+  getStudentSignupDateOfBirthError,
+  getStudentSignupUsernameError,
+} from "../utils/studentSignupValidation.js";
 import { TurnstileChallenge } from "./TurnstileChallenge.jsx";
 import { LegalDocuments, LEGAL_DOCUMENT_VERSION } from "./LegalDocuments.jsx";
 import "./StudentSignup.css";
@@ -13,26 +15,29 @@ import "./StudentSignup.css";
 export function StudentSignup({
   onCreateAccount,
   onBackToLogin,
-  onGoogleAuth,
+  onPhoneSignup,
+  onVerifyPhoneSignupOtp,
+  onSetUsername,
   onLogout,
   initialPhone = "",
   initialEmail = "",
+  initialError = "",
+  usernameSetupRequired = false,
 }) {
-  const isProfileSetup = !!(initialPhone || initialEmail);
-  const [stage, setStage] = useState(isProfileSetup ? "profile" : "account");
+  const isProfileSetup = usernameSetupRequired || !!(initialPhone || initialEmail);
+  const [stage, setStage] = useState(isProfileSetup ? "profile" : "phone");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [pendingPhone, setPendingPhone] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [phoneStatus, setPhoneStatus] = useState("");
   const verifiedPhone = initialPhone;
   const [form, setForm] = useState({
-    fullName: "",
-    gender: "",
+    username: "",
     dateOfBirth: "",
-    region: "",
   });
-  const [photo, setPhoto] = useState(null);
-  const [photoPreview, setPhotoPreview] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [createdStudentId, setCreatedStudentId] = useState("");
-  const [coreDetailsConfirmed, setCoreDetailsConfirmed] = useState(false);
+  const [accountCreated, setAccountCreated] = useState(false);
   const [legalDocumentsAccepted, setLegalDocumentsAccepted] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -40,14 +45,12 @@ export function StudentSignup({
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || "";
 
   useEffect(() => {
-    if (!photo) {
-      setPhotoPreview("");
-      return undefined;
-    }
-    const previewUrl = URL.createObjectURL(photo);
-    setPhotoPreview(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [photo]);
+    if ((initialPhone || usernameSetupRequired) && stage !== "profile") setStage("profile");
+  }, [initialPhone, stage, usernameSetupRequired]);
+
+  useEffect(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
 
   useEffect(() => {
     const dialog = errorDialogRef.current;
@@ -63,9 +66,6 @@ export function StudentSignup({
   const updateField = (event) => {
     const { name, value } = event.target;
     setError("");
-    if (["fullName", "gender", "dateOfBirth"].includes(name)) {
-      setCoreDetailsConfirmed(false);
-    }
     setForm((current) => ({ ...current, [name]: value }));
   };
 
@@ -74,18 +74,126 @@ export function StudentSignup({
     setTurnstileResetKey((current) => current + 1);
   };
 
-  const handleProfileSubmit = async (event) => {
+  const requestPhoneSignupCode = async (event) => {
     event.preventDefault();
-    const detailsError = getStudentSignupDetailsError(form, GHANA_DISTRICTS);
-    if (detailsError) {
-      setError(detailsError);
-      return;
-    }
-    if (!coreDetailsConfirmed) {
-      setError("Confirm that your core details are correct.");
+    const phone = getValidInternationalPhone(phoneInput, "GH");
+    if (!phone || !phone.startsWith("+233")) {
+      setError("Enter a valid Ghanaian phone number.");
       return;
     }
     if (!legalDocumentsAccepted) {
+      setError("Accept the Terms of Use and Privacy Notice before requesting a verification code.");
+      return;
+    }
+
+    setError("");
+    setPhoneStatus("");
+    setLoading(true);
+    try {
+      const result = await onPhoneSignup?.({ phone });
+      if (!result?.ok) {
+        if (result?.deliveryMayHaveOccurred) {
+          setPhoneStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+        } else {
+          setError(result?.error || "A verification code could not be sent.");
+        }
+        return;
+      }
+      setPendingPhone(phone);
+      setPhoneOtp("");
+      setPhoneStatus("Verification code sent.");
+      setStage("phone-verify");
+    } catch {
+      setPhoneStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendPhoneSignupCode = async () => {
+    setError("");
+    setPhoneStatus("");
+    setLoading(true);
+    try {
+      const result = await onPhoneSignup?.({ phone: pendingPhone });
+      if (!result?.ok) {
+        if (result?.deliveryMayHaveOccurred) {
+          setPhoneStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+        } else {
+          setError(result?.error || "A new verification code could not be sent.");
+        }
+        return;
+      }
+      setPhoneOtp("");
+      setPhoneStatus("A new verification code was sent.");
+    } catch {
+      setPhoneStatus("SMS delivery could not be confirmed. A code from this attempt may not work; please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyPhoneSignupCode = async (event) => {
+    event.preventDefault();
+    const token = phoneOtp.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setError("Enter the six-digit verification code.");
+      return;
+    }
+
+    setError("");
+    setLoading(true);
+    try {
+      const result = await onVerifyPhoneSignupOtp?.({
+        phone: pendingPhone,
+        token,
+        termsAccepted: legalDocumentsAccepted,
+        privacyNoticeAccepted: legalDocumentsAccepted,
+        legalDocumentVersion: LEGAL_DOCUMENT_VERSION,
+      });
+      if (!result?.ok) {
+        setError(result?.error || "The verification code could not be confirmed.");
+      }
+    } catch (verifyError) {
+      setError(verifyError instanceof Error
+        ? verifyError.message
+        : "The verification code could not be confirmed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProfileSubmit = async (event) => {
+    event.preventDefault();
+    const usernameError = getStudentSignupUsernameError(form.username);
+    if (usernameError) {
+      setError(usernameError);
+      return;
+    }
+    const username = form.username.trim().replace(/^@/, "").toLowerCase();
+    if (usernameSetupRequired) {
+      setError("");
+      setLoading(true);
+      try {
+        const result = await onSetUsername?.({ username });
+        if (!result?.ok) {
+          setError(result?.error || "Your username could not be saved.");
+        }
+      } catch (usernameError) {
+        setError(usernameError instanceof Error
+          ? usernameError.message
+          : "Your username could not be saved. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    const dateOfBirthError = getStudentSignupDateOfBirthError(form);
+    if (dateOfBirthError) {
+      setError(dateOfBirthError);
+      return;
+    }
+    if (!verifiedPhone && !legalDocumentsAccepted) {
       setError("Accept the Terms of Use and Privacy Notice to finish setup.");
       return;
     }
@@ -97,25 +205,22 @@ export function StudentSignup({
     setError("");
     setLoading(true);
     try {
-      const photoDataUrl = photo
-        ? await resizeStudentPhotoDataUrl(photo)
-        : null;
       const result = await onCreateAccount({
         ...form,
+        username: form.username.trim().replace(/^@/, "").toLowerCase(),
         phone: verifiedPhone,
         termsAccepted: true,
         privacyNoticeAccepted: true,
         legalDocumentVersion: LEGAL_DOCUMENT_VERSION,
         turnstileToken,
-        fullName: form.fullName.trim(),
-        photoDataUrl,
+        completeProvisionalAccount: !!verifiedPhone,
       });
       if (!result?.ok) {
         resetTurnstile();
         setError(result?.error || "Your student profile could not be completed.");
         return;
       }
-      setCreatedStudentId(result.studentId);
+      setAccountCreated(true);
     } catch (profileError) {
       resetTurnstile();
       setError(profileError instanceof Error
@@ -126,24 +231,14 @@ export function StudentSignup({
     }
   };
 
-  if (createdStudentId) {
+  if (accountCreated) {
     return (
       <section className="signup-success" aria-live="polite">
         <div className="signup-success-icon" aria-hidden="true">OK</div>
         <h2>Your account is ready</h2>
         <p>{verifiedPhone
-          ? "Your phone number is verified. Save your Student ID for school services:"
-          : "Your Google account is connected. Save your Student ID for school services:"}</p>
-        {verifiedPhone && (
-          <div className="signup-student-id">
-            <span>Phone number</span>
-            <strong>{verifiedPhone}</strong>
-          </div>
-        )}
-        <div className="signup-student-id">
-          <span>Student ID</span>
-          <strong>{createdStudentId}</strong>
-        </div>
+          ? "Your phone number is verified, and your account is ready to use."
+          : "Your Google account is connected, and your account is ready to use."}</p>
         <button className="btn-primary" type="button" onClick={() => onBackToLogin?.()}>
           Continue
         </button>
@@ -158,6 +253,10 @@ export function StudentSignup({
         onSubmit={(event) => {
           if (stage === "profile") {
             void handleProfileSubmit(event);
+          } else if (stage === "phone") {
+            void requestPhoneSignupCode(event);
+          } else if (stage === "phone-verify") {
+            void verifyPhoneSignupCode(event);
           } else {
             event.preventDefault();
           }
@@ -165,132 +264,48 @@ export function StudentSignup({
         noValidate
       >
         <div className="signup-intro">
-          <h2>
-            {stage === "profile"
-              ? "Complete your student profile"
-              : "Create your account"}
-          </h2>
           {stage === "profile" && (
-            <p>Add your details to finish setting up your student account.</p>
+            <h2>{usernameSetupRequired ? "Choose your username" : "Complete your student profile"}</h2>
           )}
-          {stage === "account" && (
-            <p className="signup-account-note">Continue with Google, then complete your student profile.</p>
+          {stage === "profile" && (
+            <p>{usernameSetupRequired
+              ? "A username is required before you can continue to your student account."
+              : "Add your date of birth and choose a username to finish setting up your student account."}</p>
           )}
+          {stage === "phone" && (
+            <>
+              <h2>Sign up with phone</h2>
+              <p>We’ll text a verification code to your Ghanaian number.</p>
+            </>
+          )}
+          {stage === "phone-verify" && (
+            <>
+              <h2>Verify your phone</h2>
+              <p>Enter the six-digit code sent to {pendingPhone}.</p>
+            </>
+          )}
+          {phoneStatus && <p className="signup-phone-status" role="status">{phoneStatus}</p>}
         </div>
 
-        {stage === "account" && (
+        {stage === "phone" && (
           <>
-            <button
-              className="signup-google-button"
-              type="button"
-              disabled={loading || !onGoogleAuth}
-              onClick={async () => {
-                setError("");
-                setLoading(true);
-                try {
-                  const result = await onGoogleAuth?.();
-                  if (!result?.ok) {
-                    setError(result?.error || "Google sign-up could not be started.");
-                  }
-                } catch (googleError) {
-                  setError(googleError instanceof Error
-                    ? googleError.message
-                    : "Google sign-up could not be started.");
-                } finally {
-                  setLoading(false);
-                }
-              }}
-            >
-              <svg className="gmail-auth-icon" viewBox="0 0 18 18" aria-hidden="true">
-                <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.143 4.143 0 0 1-1.796 2.717v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.615z" />
-                <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.909-2.258c-.806.54-1.835.861-3.047.861-2.345 0-4.329-1.583-5.04-3.714H.957v2.332A9 9 0 0 0 9 18z" />
-                <path fill="#FBBC05" d="M3.96 10.709A5.42 5.42 0 0 1 3.682 9c0-.592.102-1.169.278-1.709V4.959H.957A9 9 0 0 0 0 9c0 1.452.347 2.827.957 4.041l3.003-2.332z" />
-                <path fill="#EA4335" d="M9 3.58c1.322 0 2.508.454 3.44 1.344l2.581-2.581C13.463.892 11.426 0 9 0A9 9 0 0 0 .957 4.959L3.96 7.291C4.671 5.16 6.655 3.58 9 3.58z" />
-              </svg>
-              Sign up with Gmail
-            </button>
-            <button className="signup-back" type="button" onClick={() => onBackToLogin?.()} disabled={loading}>
-              Back to sign in
-            </button>
-          </>
-        )}
-
-        {stage === "profile" && (
-          <>
-            {verifiedPhone ? (
-              <div className="verified-phone-note">
-                <span>Verified phone</span>
-                <strong>{verifiedPhone}</strong>
-              </div>
-            ) : initialEmail ? (
-              <div className="verified-phone-note">
-                <span>Google account</span>
-                <strong>{initialEmail}</strong>
-              </div>
-            ) : null}
-            <div className="signup-grid">
-              <label className="signup-field">
-                <span>Full name</span>
-                <input name="fullName" value={form.fullName} onChange={updateField} autoComplete="name" maxLength={120} required />
-              </label>
-              <label className="signup-field">
-                <span>Gender</span>
-                <select name="gender" value={form.gender} onChange={updateField} required>
-                  <option value="">Select gender</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                </select>
-              </label>
-              <label className="signup-field">
-                <span>Date of birth</span>
-                <input name="dateOfBirth" type="date" max={getLatestEligibleDateOfBirth()} value={form.dateOfBirth} onChange={updateField} required />
-                <small>You must be at least {MINIMUM_REGISTRATION_AGE} years old to create an account.</small>
-              </label>
-              <label className="signup-field">
-                <span>Region</span>
-                <select name="region" value={form.region} onChange={updateField} required>
-                  <option value="">Select region</option>
-                  {GHANA_DISTRICTS.map((region) => (
-                    <option key={region.name} value={region.name}>{region.name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <details className="signup-photo-details">
-              <summary>Add a profile photo <span>Optional</span></summary>
-              <div className="signup-photo-row">
-                {photoPreview
-                  ? <img className="signup-photo-preview" src={photoPreview} alt="Selected display photo preview" />
-                  : <div className="signup-photo-placeholder" aria-hidden="true">Photo</div>}
-                <label className="signup-field signup-photo-field">
-                  <span>Choose an image</span>
-                  <input type="file" accept="image/*" onChange={(event) => {
-                    const nextPhoto = event.target.files?.[0] || null;
-                    if (nextPhoto && nextPhoto.size > 10 * 1024 * 1024) {
-                      setPhoto(null);
-                      setError("Choose a photo smaller than 10 MB.");
-                      event.target.value = "";
-                      return;
-                    }
-                    setPhoto(nextPhoto);
-                    setError("");
-                  }} />
-                  <small>You can change this later.</small>
-                </label>
-              </div>
-            </details>
-
-            <label className="signup-core-confirmation">
+            <label className="signup-field">
+              <span>Ghana phone number</span>
               <input
-                type="checkbox"
-                checked={coreDetailsConfirmed}
-                onChange={(event) => setCoreDetailsConfirmed(event.target.checked)}
+                type="tel"
+                value={phoneInput}
+                onChange={(event) => {
+                  setPhoneInput(event.target.value);
+                }}
+                autoComplete="tel"
+                inputMode="tel"
+                placeholder="024 123 4567"
+                aria-label="Ghana phone number"
+                maxLength={24}
                 required
+                disabled={loading}
               />
-              <span>I confirm my name, gender, and date of birth are correct.</span>
             </label>
-            <p className="signup-details-note">Changes to these details after signup must be requested from an administrator.</p>
             <div className="signup-legal-consent">
               <label className="signup-core-confirmation">
                 <input
@@ -305,15 +320,130 @@ export function StudentSignup({
                 <LegalDocuments placement="signup" />
               </div>
             </div>
-            {turnstileSiteKey && (
+            <button className="btn-primary signup-submit" type="submit" disabled={loading || !legalDocumentsAccepted}>
+              {loading ? "Sending code..." : "Send verification code"}
+            </button>
+            <button className="signup-back" type="button" onClick={() => onBackToLogin?.()} disabled={loading}>
+              Back to sign in
+            </button>
+          </>
+        )}
+
+        {stage === "phone-verify" && (
+          <>
+            <label className="signup-field">
+              <span>Verification code</span>
+              <input
+                type="text"
+                value={phoneOtp}
+                onChange={(event) => setPhoneOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                placeholder="6-digit code"
+                aria-label="Six-digit verification code"
+                maxLength={6}
+                required
+                disabled={loading}
+              />
+            </label>
+            <button className="btn-primary signup-submit" type="submit" disabled={loading}>
+              {loading ? "Verifying..." : "Verify phone"}
+            </button>
+            <button
+              className="signup-back"
+              type="button"
+              onClick={() => void resendPhoneSignupCode()}
+              disabled={loading}
+            >
+              {loading ? "Sending..." : "Resend code"}
+            </button>
+            <button
+              className="signup-back"
+              type="button"
+              onClick={() => {
+                setPhoneInput(pendingPhone);
+                setPhoneOtp("");
+                setPhoneStatus("");
+                setStage("phone");
+              }}
+              disabled={loading}
+            >
+              Change phone number
+            </button>
+          </>
+        )}
+
+        {stage === "profile" && (
+          <>
+            {!usernameSetupRequired && verifiedPhone ? (
+              <div className="verified-phone-note">
+                <span>Verified phone</span>
+                <strong>{verifiedPhone}</strong>
+              </div>
+            ) : null}
+            <label className="signup-field">
+              <span>Username</span>
+              <div className="signup-username-input">
+                <span aria-hidden="true">@</span>
+                <input
+                  name="username"
+                  type="text"
+                  value={form.username}
+                  onChange={updateField}
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck="false"
+                  maxLength={25}
+                  required
+                  aria-label="Username"
+                  placeholder="your_username"
+                />
+              </div>
+              <small>Required. Use 3–24 letters, numbers, or underscores.</small>
+            </label>
+            {!usernameSetupRequired && <label className="signup-field">
+              <span>Date of birth</span>
+              <input
+                className="signup-date-input"
+                name="dateOfBirth"
+                type="date"
+                max={getLatestEligibleDateOfBirth()}
+                value={form.dateOfBirth}
+                onChange={updateField}
+                required
+              />
+              <small>You must be at least {MINIMUM_REGISTRATION_AGE} years old to create an account.</small>
+            </label>}
+            {!usernameSetupRequired && !verifiedPhone && <div className="signup-legal-consent">
+              <label className="signup-core-confirmation">
+                <input
+                  type="checkbox"
+                  checked={legalDocumentsAccepted}
+                  onChange={(event) => setLegalDocumentsAccepted(event.target.checked)}
+                  required
+                />
+                <span>I agree to the Terms of Use and Privacy Notice.</span>
+              </label>
+              <div className="signup-legal-links">
+                <LegalDocuments placement="signup" />
+              </div>
+            </div>}
+            {!usernameSetupRequired && turnstileSiteKey && (
               <TurnstileChallenge
                 siteKey={turnstileSiteKey}
                 resetKey={turnstileResetKey}
                 onToken={setTurnstileToken}
               />
             )}
-            <button className="btn-primary signup-submit" type="submit" disabled={loading || !coreDetailsConfirmed || !legalDocumentsAccepted}>
-              {loading ? "Finishing setup..." : "Finish student profile"}
+            <button
+              className="btn-primary signup-submit"
+              type="submit"
+              disabled={loading || (!usernameSetupRequired && !verifiedPhone && !legalDocumentsAccepted)}
+            >
+              {loading
+                ? usernameSetupRequired ? "Saving username..." : "Finishing setup..."
+                : usernameSetupRequired ? "Save username" : "Finish student profile"}
             </button>
             {isProfileSetup && (
               <button className="signup-back" type="button" onClick={onLogout} disabled={loading}>

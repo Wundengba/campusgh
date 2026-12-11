@@ -1,6 +1,7 @@
 export const DEFAULT_SETTINGS = {
-  systemName: "Campus Ghana", academicYear: "2023/2024", currentTerm: "Second Term",
-  selectionDeadline: "2024-05-15", maxChoices: 7, schoolRegion: "All Regions",
+  systemName: "CampusGhana", academicYear: "", currentTerm: "",
+  selectionDeadline: "", maxChoices: 7, schoolRegion: "All Regions",
+  countryBlockEnabled: false, blockedCountryCodes: [],
   classOptions: [],
   allowChanges: true, studentPortalOpen: true, emailNotifs: true, smsNotifs: false,
   maintenanceMode: false, showResultsToStudents: true, autoApproveSelections: false,
@@ -53,6 +54,7 @@ export const DEFAULT_SETTINGS = {
     announcements: true,
     "support-tickets": true,
     chat: true,
+    chats: true,
     docs: true,
     "upload-docs": true,
     resources: true,
@@ -73,10 +75,6 @@ export const DEFAULT_SETTINGS = {
   },
   locale: "en-GH", timezone: "Africa/Accra", currency: "GHS",
   supportEmail: "support@campusghana.edu.gh", supportPhone: "0240000000",
-  sessionTimeoutMins: 30, passwordMinLength: 8, lockoutAttempts: 5,
-  twoFactorAdmins: false, enforcePasswordRotation: false,
-  backupFrequency: "daily", backupTime: "02:00", auditLogsEnabled: true,
-  auditRetentionDays: 180, apiRateLimitPerMin: 120,
   roleDefinitions: [],
   roleMetaOverrides: {},
   // Ensure super_admin has all admin privileges
@@ -118,6 +116,11 @@ export const DEFAULT_SETTINGS = {
   },
 };
 
+export function isValidAcademicYear(value) {
+  const match = /^\s*(\d{4})\/(\d{4})\s*$/.exec(String(value || ""));
+  return Boolean(match && Number(match[2]) === Number(match[1]) + 1);
+}
+
 const LEGACY_STUDENT_NAV_SETTINGS = {
   dashboard: "studentDashboardEnabled",
   profile: "studentProfileEnabled",
@@ -139,6 +142,7 @@ const LEGACY_STUDENT_NAV_SETTINGS = {
   announcements: "studentAnnouncementsEnabled",
   "support-tickets": "studentSupportTicketsEnabled",
   chat: "studentChatEnabled",
+  chats: "studentChatEnabled",
   docs: "studentDocsEnabled",
   "upload-docs": "studentUploadDocsEnabled",
   resources: "studentResourcesEnabled",
@@ -151,8 +155,11 @@ export function getStudentNavVisibility(config = {}) {
   return Object.fromEntries(
     Object.entries(DEFAULT_SETTINGS.studentNavVisibility).map(([key, defaultValue]) => {
       const legacyKey = LEGACY_STUDENT_NAV_SETTINGS[key];
-      const explicitlyVisible = Object.prototype.hasOwnProperty.call(existingVisibility, key)
-        ? existingVisibility[key] !== false
+      const visibilityKey = key === "chats" && !Object.prototype.hasOwnProperty.call(existingVisibility, key)
+        ? "chat"
+        : key;
+      const explicitlyVisible = Object.prototype.hasOwnProperty.call(existingVisibility, visibilityKey)
+        ? existingVisibility[visibilityKey] !== false
         : defaultValue;
       return [
         key,

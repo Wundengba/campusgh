@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { IoArrowBack } from "react-icons/io5";
 import { Ico } from "./Ico.jsx";
+import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
 
 export function Topbar({
   user,
@@ -8,18 +11,20 @@ export function Topbar({
   menuOpen = false,
   menuId = "primary-navigation",
   modalMenu = false,
-  pageTitle,
+  avatarUrl,
   darkMode,
   onToggleDark,
   onOpenNotifications,
   onOpenProfile,
   profileLabel = "Profile",
+  isVerifiedStudent = false,
+  onGoBack,
+  canGoBack = true,
   onOpenDashboard,
   onReloadApp,
   notificationCount,
   chatUnread,
   onOpenChat,
-  systemName,
   showChat = true,
   showNotifications = true,
   showProfile = true,
@@ -30,8 +35,9 @@ export function Topbar({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef(null);
   const accountButtonRef = useRef(null);
+  const [unavailableAvatarUrl, setUnavailableAvatarUrl] = useState("");
   const displayName = String(
-    user?.name || user?.full_name || user?.email?.split("@")[0] || "Account",
+    getUserDisplayName(user, user?.email?.split("@")[0] || "Account"),
   );
   const accountInitials = displayName
     .split(/\s+/)
@@ -40,6 +46,32 @@ export function Topbar({
     .map((part) => part[0])
     .join("")
     .toUpperCase();
+  const profilePhotoUrl = [
+    avatarUrl,
+    user?.avatar_url,
+    user?.photo_url,
+    user?.profile_photo_url,
+    user?.profile_image,
+    user?.profile_picture,
+    user?.picture_url,
+    user?.image_url,
+    user?.user_metadata?.avatar_url,
+    user?.user_metadata?.picture,
+    user?.user_metadata?.picture_url,
+  ].find((candidate) => typeof candidate === "string" && candidate.trim())?.trim() || "";
+  const renderAccountAvatar = () => (
+    <span className="topbar-account-avatar" aria-hidden="true">
+      {profilePhotoUrl && unavailableAvatarUrl !== profilePhotoUrl ? (
+        <img
+          src={profilePhotoUrl}
+          alt=""
+          onError={() => setUnavailableAvatarUrl(profilePhotoUrl)}
+        />
+      ) : (
+        accountInitials
+      )}
+    </span>
+  );
   const unreadNotifications = Math.max(0, Number(notificationCount) || 0);
   const unreadChats = Math.max(0, Number(chatUnread) || 0);
   const accountMenuId = `${menuId}-account-actions`;
@@ -131,6 +163,11 @@ export function Topbar({
         setAccountMenuOpen(false);
       }
     };
+    const handleFocusIn = (event) => {
+      if (!accountMenuRef.current?.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    };
     const handleKeyDown = (event) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -139,9 +176,11 @@ export function Topbar({
     };
 
     document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("focusin", handleFocusIn);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("focusin", handleFocusIn);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [accountMenuOpen]);
@@ -151,9 +190,6 @@ export function Topbar({
     accountButtonRef.current?.focus();
     action?.();
   };
-  const pageHeading = pageTitle || systemName || "Campus Ghana";
-  const secondaryHeading =
-    systemName && systemName !== pageHeading ? systemName : "";
   const notificationLabel = unreadNotifications
     ? `Notifications, ${unreadNotifications} unread`
     : "Notifications";
@@ -161,7 +197,7 @@ export function Topbar({
 
   return (
     <header
-      className={`topbar ${menuOpen ? "menu-open" : ""} ${accountMenuOpen ? "account-menu-open" : ""}`}
+      className={`topbar ${onGoBack ? "has-back-action" : ""} ${menuOpen ? "menu-open" : ""} ${accountMenuOpen ? "account-menu-open" : ""}`}
     >
       <button
         ref={menuButtonRef}
@@ -178,16 +214,20 @@ export function Topbar({
       >
         <Ico name={menuOpen ? "close" : "menu"} size={21} />
       </button>
-      <div className="topbar-left">
-        <div className="topbar-title-group">
-          <strong className="topbar-page-title">{pageHeading}</strong>
-          {secondaryHeading && (
-            <span className="topbar-name">{secondaryHeading}</span>
-          )}
-        </div>
-      </div>
       <div className="topbar-right">
         <div className="topbar-actions">
+          {onGoBack && (
+            <button
+              className="topbar-btn topbar-back-btn"
+              type="button"
+              onClick={onGoBack}
+              disabled={!canGoBack}
+              aria-label="Go back"
+              title={canGoBack ? "Go back" : "You are at the start of this section"}
+            >
+              <IoArrowBack size={18} />
+            </button>
+          )}
           <button
             className="topbar-btn topbar-app-btn"
             type="button"
@@ -197,7 +237,7 @@ export function Topbar({
           >
             <span className="topbar-app-logo">
               <img
-                src="https://image2url.com/r2/default/images/1773576400522-25d9d22b-3e79-4a9a-adc2-eae0031fbfe1.png"
+                src="/icons/campusghana.png"
                 alt=""
               />
             </span>
@@ -222,11 +262,6 @@ export function Topbar({
         <div
           className="topbar-account"
           ref={accountMenuRef}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) {
-              setAccountMenuOpen(false);
-            }
-          }}
         >
           <button
             ref={accountButtonRef}
@@ -238,10 +273,11 @@ export function Topbar({
             aria-controls={accountMenuId}
             title={`Account: ${displayName}`}
           >
-            <span className="topbar-account-avatar" aria-hidden="true">
-              {accountInitials}
+            {renderAccountAvatar()}
+            <span className="topbar-account-name">
+              {displayName}
+              {isVerifiedStudent && <StudentVerifiedBadge />}
             </span>
-            <span className="topbar-account-name">{displayName}</span>
           </button>
           <div
             id={accountMenuId}
@@ -250,12 +286,6 @@ export function Topbar({
             aria-label="Account and app actions"
             hidden={!accountMenuOpen}
           >
-            <div className="topbar-account-summary">
-              <span className="topbar-account-avatar" aria-hidden="true">
-                {accountInitials}
-              </span>
-              <strong>{displayName}</strong>
-            </div>
             <div className="topbar-account-actions">
               {showProfile && onOpenProfile && (
                 <button

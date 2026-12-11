@@ -1,8 +1,8 @@
 .page {
-  --scores-ink: #14243a;
+  --scores-ink: var(--text, #29231f);
   --scores-muted: #64748b;
-  --scores-line: #e6ebf2;
-  --scores-blue: #1d4ed8;
+  --scores-line: var(--border, #eadfce);
+  --scores-blue: var(--primary, #763548);
   color: var(--scores-ink);
 }
 
@@ -313,9 +313,9 @@
 }
 
 .subjectOptionSelected {
-  border-color: #b9cdf8;
-  background: #f5f8ff;
-  color: #1e40af;
+  border-color: var(--primary);
+  background: var(--primary-l);
+  color: var(--primary-d);
 }
 
 .subjectOption input {
@@ -538,9 +538,9 @@
   gap: 9px;
   min-height: 42px;
   padding: 0 18px;
-  border: 1px solid #1d4ed8;
+  border: 1px solid var(--primary);
   border-radius: 10px;
-  background: #1d4ed8;
+  background: var(--primary);
   color: #fff;
   cursor: pointer;
   font: inherit;
@@ -552,12 +552,12 @@
 
 .saveButton:hover:not(:disabled) {
   transform: translateY(-1px);
-  background: #1e40af;
-  box-shadow: 0 5px 14px rgb(29 78 216 / 20%);
+  background: var(--primary-d);
+  box-shadow: 0 5px 14px rgba(var(--primary-rgb), .2);
 }
 
 .saveButton:focus-visible {
-  outline: 3px solid rgb(37 99 235 / 25%);
+  outline: 3px solid rgba(var(--primary-rgb), .25);
   outline-offset: 2px;
 }
 

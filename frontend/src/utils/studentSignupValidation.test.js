@@ -1,38 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getStudentSignupDetailsError } from "./studentSignupValidation.js";
+import {
+  getStudentSignupDateOfBirthError,
+  getStudentSignupUsernameError,
+} from "./studentSignupValidation.js";
 
-const regions = [{ name: "Ashanti" }];
-const validForm = {
-  fullName: "Ama Mensah",
-  gender: "Female",
-  dateOfBirth: "2000-01-01",
-  region: "Ashanti",
-};
-
-test("validates all required student signup fields", () => {
-  assert.equal(getStudentSignupDetailsError(validForm, regions, new Date("2026-01-01")), "");
-  assert.match(
-    getStudentSignupDetailsError({ ...validForm, fullName: "" }, regions, new Date("2026-01-01")),
-    /full name/i,
+test("validates date of birth as the only student profile detail", () => {
+  assert.equal(
+    getStudentSignupDateOfBirthError({ dateOfBirth: "2000-01-01" }, new Date("2026-01-01")),
+    "",
   );
   assert.match(
-    getStudentSignupDetailsError({ ...validForm, gender: "" }, regions, new Date("2026-01-01")),
-    /gender/i,
-  );
-  assert.match(
-    getStudentSignupDetailsError({ ...validForm, region: "" }, regions, new Date("2026-01-01")),
-    /region/i,
+    getStudentSignupDateOfBirthError({}, new Date("2026-01-01")),
+    /date of birth/i,
   );
 });
 
 test("rejects underage students", () => {
   assert.match(
-    getStudentSignupDetailsError(
-      { ...validForm, dateOfBirth: "2015-01-01" },
-      regions,
+    getStudentSignupDateOfBirthError(
+      { dateOfBirth: "2015-01-01" },
       new Date("2026-01-01"),
     ),
     /at least 16/i,
   );
+});
+
+test("requires a username with the supported format", () => {
+  assert.match(getStudentSignupUsernameError(""), /choose a username/i);
+  assert.equal(getStudentSignupUsernameError("Ama_Student24"), "");
+  assert.equal(getStudentSignupUsernameError("@Ama_Student24"), "");
+});
+
+test("rejects usernames outside the supported length and character set", () => {
+  assert.match(getStudentSignupUsernameError("ab"), /3 to 24 characters/i);
+  assert.match(getStudentSignupUsernameError("student.name"), /underscores/i);
+  assert.match(getStudentSignupUsernameError("a".repeat(25)), /3 to 24 characters/i);
 });

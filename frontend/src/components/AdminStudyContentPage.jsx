@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient.js";
+import { PageLoadingSkeleton } from "./PageLoadingSkeleton.jsx";
 import { extractDocumentText, getDocumentTitle } from "../utils/documentImport.js";
 import {
-  getLearningLevelName,
   getLearningResourceLabel,
-  LEARNING_LEVELS,
   LEARNING_RESOURCE_TYPES,
-  LEARNING_SUBJECTS,
 } from "../config/learningCatalog.js";
 import { isProfilesTableMissingError } from "../utils/campusData.js";
 import { markProfilesTableUnavailable, profilesTableAvailable } from "../utils/profileTableState.js";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
 
 export default function StudyContentPage({ currentUser }) {
   const [content, setContent] = useState([]);
@@ -24,7 +23,6 @@ export default function StudyContentPage({ currentUser }) {
     title: '',
     description: '',
     content_type: 'lesson',
-    education_level: 'jhs',
     resource_kind: 'lesson_notes',
     subject: '',
     class_level: '',
@@ -242,6 +240,7 @@ export default function StudyContentPage({ currentUser }) {
         .from('study_content')
         .insert([{
           ...contentForm,
+          education_level: 'all',
           created_by: currentUser?.id
         }])
         .select()
@@ -263,7 +262,6 @@ export default function StudyContentPage({ currentUser }) {
       title: 'Learning material title',
       description: 'Short description',
       content_type: 'lesson',
-      education_level: 'jhs',
       resource_kind: 'lesson_notes',
       subject: 'Mathematics',
       class_level: '',
@@ -342,7 +340,6 @@ export default function StudyContentPage({ currentUser }) {
       const validItems = [];
       const errors = [];
       const validContentTypes = new Set(['lesson', 'article', 'video', 'document', 'interactive']);
-      const validLevels = new Set(['all', ...LEARNING_LEVELS.map(({ key }) => key)]);
       const validResourceKinds = new Set(LEARNING_RESOURCE_TYPES.map(({ key }) => key));
       const validDifficultyLevels = new Set(['beginner', 'intermediate', 'advanced']);
 
@@ -358,15 +355,10 @@ export default function StudyContentPage({ currentUser }) {
         }
 
         const contentType = item.content_type || 'lesson';
-        const educationLevel = item.education_level || 'all';
         const resourceKind = item.resource_kind || 'lesson_notes';
         const difficultyLevel = item.difficulty_level || 'intermediate';
         if (!validContentTypes.has(contentType)) {
           errors.push(`Row ${row}: unsupported content_type "${contentType}".`);
-          continue;
-        }
-        if (!validLevels.has(educationLevel)) {
-          errors.push(`Row ${row}: education_level must be all, jhs, shs, or university.`);
           continue;
         }
         if (!validResourceKinds.has(resourceKind)) {
@@ -390,7 +382,7 @@ export default function StudyContentPage({ currentUser }) {
           title: item.title.trim(),
           description: typeof item.description === 'string' ? item.description : '',
           content_type: contentType,
-          education_level: educationLevel,
+          education_level: 'all',
           resource_kind: resourceKind,
           subject: typeof item.subject === 'string' ? item.subject : '',
           class_level: typeof item.class_level === 'string' ? item.class_level : '',
@@ -582,7 +574,6 @@ export default function StudyContentPage({ currentUser }) {
       title: '',
       description: '',
       content_type: 'lesson',
-      education_level: 'jhs',
       resource_kind: 'lesson_notes',
       subject: '',
       class_level: '',
@@ -691,7 +682,6 @@ export default function StudyContentPage({ currentUser }) {
       title: item.title,
       description: item.description || '',
       content_type: item.content_type,
-      education_level: item.education_level || 'all',
       resource_kind: item.resource_kind || 'lesson_notes',
       subject: item.subject || '',
       class_level: item.class_level || '',
@@ -747,7 +737,7 @@ export default function StudyContentPage({ currentUser }) {
       if (profilesTableAvailable && studentIds.length > 0) {
         const { data: profileRows, error: profileError } = await supabase
           .from('profiles')
-          .select('id, full_name, email, role')
+          .select('id, full_name, display_name, email, role')
           .in('id', studentIds);
 
         if (profileError) {
@@ -797,7 +787,10 @@ export default function StudyContentPage({ currentUser }) {
 
   const getStudentName = (studentId) => {
     const profile = studentProfiles[studentId];
-    return profile?.full_name || profile?.email || studentId || 'Unknown student';
+    return getUserDisplayName(
+      profile,
+      profile?.email || studentId || 'Unknown student',
+    );
   };
 
   const contentActivityMap = useMemo(() => {
@@ -840,11 +833,9 @@ export default function StudyContentPage({ currentUser }) {
       <div className="fade-in">
         <div className="page-header">
           <div className="page-title">Learning Library</div>
-          <div className="page-sub">Loading BECE, WASSCE, and university resources...</div>
+          <div className="page-sub">Publish BECE preparation, WASSCE core and elective lessons, and university course resources.</div>
         </div>
-        <div style={{ textAlign: 'center', padding: '40px' }}>
-          <div className="spinner"></div>
-        </div>
+          <PageLoadingSkeleton title="learning resources" />
       </div>
     );
   }
@@ -999,10 +990,9 @@ export default function StudyContentPage({ currentUser }) {
               </div>
               <div className="test-meta">
                 <div className="test-subject">{getLearningResourceLabel(item.resource_kind)}</div>
-                <div className="test-subject">{item.education_level === "all" ? "All learning levels" : getLearningLevelName(item.education_level)}</div>
                 <div className="test-subject">Format: {item.content_type}</div>
                 {item.subject && <div className="test-subject">Subject: {item.subject}</div>}
-                {item.class_level && <div className="test-class">{item.education_level === "university" ? "Course:" : "Class:"} {item.class_level}</div>}
+                {item.class_level && <div className="test-class">Class / course: {item.class_level}</div>}
                 {item.chapters?.length > 0 && <div className="test-subject">Chapters: {item.chapters.length}</div>}
                 <div className="test-duration">Read time: {item.estimated_read_time} min</div>
               </div>
@@ -1095,36 +1085,19 @@ export default function StudyContentPage({ currentUser }) {
                   rows={3}
                 />
               </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Learning audience</label>
-                  <select
-                    className="form-input"
-                    value={contentForm.education_level}
-                    onChange={(e) => setContentForm({ ...contentForm, education_level: e.target.value })}
-                  >
-                    {LEARNING_LEVELS.map((level) => (
-                      <option key={level.key} value={level.key}>
-                        {level.label}
-                      </option>
-                    ))}
-                    <option value="all">All learning levels</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Material focus</label>
-                  <select
-                    className="form-input"
-                    value={contentForm.resource_kind}
-                    onChange={(e) => setContentForm({ ...contentForm, resource_kind: e.target.value })}
-                  >
-                    {LEARNING_RESOURCE_TYPES.map((resourceType) => (
-                      <option key={resourceType.key} value={resourceType.key}>
-                        {resourceType.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="form-group">
+                <label>Material focus</label>
+                <select
+                  className="form-input"
+                  value={contentForm.resource_kind}
+                  onChange={(e) => setContentForm({ ...contentForm, resource_kind: e.target.value })}
+                >
+                  {LEARNING_RESOURCE_TYPES.map((resourceType) => (
+                    <option key={resourceType.key} value={resourceType.key}>
+                      {resourceType.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="form-row">
                 <div className="form-group">
@@ -1156,29 +1129,23 @@ export default function StudyContentPage({ currentUser }) {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>{contentForm.education_level === "university" ? "Course or subject" : "Subject"}</label>
+                  <label>Subject or course</label>
                   <input
                     type="text"
                     className="form-input"
-                    list={`learning-subjects-${contentForm.education_level}`}
                     value={contentForm.subject}
                     onChange={(e) => setContentForm({...contentForm, subject: e.target.value})}
-                    placeholder={contentForm.education_level === "university" ? "Search or enter a course" : "Search or enter a subject"}
+                    placeholder="e.g., Mathematics or Biology"
                   />
-                  <datalist id={`learning-subjects-${contentForm.education_level}`}>
-                    {(LEARNING_SUBJECTS[contentForm.education_level] || []).map((subject) => (
-                      <option key={subject} value={subject} />
-                    ))}
-                  </datalist>
                 </div>
                 <div className="form-group">
-                  <label>{contentForm.education_level === "university" ? "Course / paper code" : "Class level"}</label>
+                  <label>Class or course code</label>
                   <input
                     type="text"
                     className="form-input"
                     value={contentForm.class_level}
                     onChange={(e) => setContentForm({...contentForm, class_level: e.target.value})}
-                    placeholder={contentForm.education_level === "university" ? "e.g., CS 201" : contentForm.education_level === "shs" ? "e.g., SHS 2" : "e.g., JHS 3"}
+                    placeholder="e.g., JHS 3 or CS 201"
                   />
                 </div>
               </div>
@@ -1315,7 +1282,6 @@ export default function StudyContentPage({ currentUser }) {
             <div className="modal-body">
               <p>Upload JSON arrays or PDF/DOCX documents, up to 200 files (maximum 5 MB each). Documents are imported as unpublished materials with extracted text. Scanned PDFs require OCR and cannot be imported. Invalid JSON rows are skipped and reported; JSON items may include questions and multiple-choice answers.</p>
               <p>
-                Education levels: <code>all</code>, <code>jhs</code>, <code>shs</code>, <code>university</code>.
                 Content types: <code>lesson</code>, <code>article</code>, <code>video</code>, <code>document</code>, <code>interactive</code>.
               </p>
               <button className="btn btn-outline" type="button" onClick={downloadStudyContentTemplate}>

@@ -61,7 +61,7 @@ const LEGAL_DOCUMENTS = {
       {
         title: "1. Information used by the service",
         paragraphs: [
-          "Depending on your account and the features enabled by your institution, Campus Ghana may handle identity and contact details such as your name, display name, email address, phone number, date of birth, Student ID, school, education level, region, and profile photo.",
+          "Depending on your account and the features enabled by your institution, Campus Ghana may handle identity and contact details such as your name, display name, email address, phone number, date of birth, Student ID, managed school association, class information, and profile photo.",
           "The service may also handle school records supplied by an institution, including enrollment, course, assessment, attendance, selection, or other student information.",
         ],
       },
@@ -176,10 +176,10 @@ export function LegalDocuments({ placement = "footer" }) {
               <div>
                 <img
                   className="legal-document-logo"
-                  src="https://image2url.com/r2/default/images/1773576400522-25d9d22b-3e79-4a9a-adc2-eae0031fbfe1.png"
-                  alt="Campus Ghana"
+                  src="/icons/campusghana.png"
+                  alt="CampusGhana"
                 />
-                <span>Campus Ghana</span>
+                <span>CampusGhana</span>
                 <h2 id="legal-document-title">{document.label}</h2>
                 <p>Last updated November 16, 2026</p>
               </div>

@@ -18,7 +18,7 @@ export function NotificationProvider({ children }) {
   return (
     <NotificationContext.Provider value={{ notify }}>
       {children}
-      <div className="notification-container" style={{ position: "fixed", top: 16, right: 16, zIndex: 9999 }}>
+      <div className="notification-container" role="region" aria-label="Notifications" aria-live="polite" style={{ position: "fixed", top: 16, right: 16, zIndex: 9999 }}>
         {notifications.map((n) => (
           <div key={n.id} className={`notification notification-${n.type}`} style={{
             background: n.type === "error" ? "#fee2e2" : n.type === "success" ? "#d1fae5" : "#e0e7ef",

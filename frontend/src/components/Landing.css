@@ -47,6 +47,59 @@ body .landing .landing-title {
   transform: none;
 }
 
+body .landing .landing-admin-login {
+  display: grid;
+  gap: 12px;
+  text-align: left;
+}
+
+body .landing-admin-login h2 {
+  margin: 0;
+  color: var(--text, #29231f);
+  font-size: 1.08rem;
+  text-align: center;
+}
+
+body .landing-admin-login p {
+  color: var(--text2, #5e5147);
+  font-size: .82rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+body .landing-admin-login-form {
+  display: grid;
+  gap: 12px;
+}
+
+body .landing-admin-login-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text2, #5e5147);
+  font-size: .8rem;
+  font-weight: 650;
+}
+
+body .landing-admin-login-form input {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #eadfce);
+  border-radius: 9px;
+  background: var(--surface, #fffdf8);
+  color: var(--text, #29231f);
+}
+
+body .landing-admin-login .landing-admin-login-link,
+body .landing .landing-admin-login-link {
+  display: inline-block;
+  margin: 12px 0;
+  color: var(--primary, #763548);
+  font-size: .8rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 body .landing:not(.landing-signup) .btn-primary {
   min-height: 46px;
   border: 0;
@@ -73,14 +126,16 @@ body .landing .landing-install-wrap {
   display: grid;
   justify-items: center;
   gap: 8px;
-  margin: 14px 0 0;
+  margin: 0 0 14px;
   transform: none;
 }
 
 body .landing .landing-install-btn {
-  width: 100%;
+  width: min(100%, 280px);
   min-height: 42px;
+  margin-inline: auto;
   padding: 8px 12px;
+  justify-content: center;
   border: 1px solid var(--border, #eadfce);
   border-radius: 9px;
   background: var(--primary-l, #f5e8dc);
@@ -137,9 +192,9 @@ body .landing .legal-documents-footer .legal-document-links {
 }
 
 body .landing.landing-signup .landing-box.signup-box {
-  width: min(100%, 440px);
-  max-width: 440px;
-  padding: 24px;
+  width: min(100%, 560px);
+  max-width: 560px;
+  padding: 32px;
   border-radius: 14px;
   text-align: left;
 }

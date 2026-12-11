@@ -5,25 +5,28 @@ import {
   isPassingScore,
   PASSMARK_PERCENTAGE,
 } from "../config/assessmentSettings.js";
-import { getLearningLevelFromClass, LEARNING_LEVELS } from "../config/learningCatalog.js";
 import { extractDocumentContent, getDocumentTitle } from "../utils/documentImport.js";
 import {
   listOfflineCourses,
   removeOfflineCourse,
   saveOfflineCourse,
 } from "../utils/offlineCourseStore.js";
+import {
+  generateCourseQuiz,
+  getQuizQuestionError,
+  normalizeQuizQuestion,
+} from "../utils/courseQuiz.js";
+import { fetchStudentVerificationFlags } from "../utils/verificationBadge.js";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
 import "./CoursesPage.css";
+import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
+import { PageLoadingSkeleton } from "./PageLoadingSkeleton.jsx";
 
 const COURSE_IMAGES_BUCKET = "course-images";
 const COURSE_IMAGE_CACHE_NAME = "campus-ghana-course-images-v1";
 const IMAGE_CONTENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const MAX_IMAGES_PER_IMPORT = 80;
 const MAX_IMAGE_BYTES_PER_IMPORT = 20 * 1024 * 1024;
-
-const LEVEL_OPTIONS = [
-  { key: "all", name: "All education levels" },
-  ...LEARNING_LEVELS.map(({ key, name }) => ({ key, name })),
-];
 
 const createId = (prefix) =>
   `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -39,48 +42,12 @@ const newQuizQuestion = () => ({
   explanation: "",
 });
 
-const normalizeQuizQuestion = (question) => ({
-  id: typeof question?.id === "string" ? question.id : createId("question"),
-  prompt: typeof question?.prompt === "string" ? question.prompt : "",
-  options: Array.isArray(question?.options)
-    ? question.options.map((option) => ({
-        id: typeof option?.id === "string" ? option.id : createId("option"),
-        text: typeof option?.text === "string" ? option.text : "",
-      }))
-    : [],
-  correctOptionId: typeof question?.correctOptionId === "string" ? question.correctOptionId : "",
-  explanation: typeof question?.explanation === "string" ? question.explanation : "",
-});
-
-const hasFillInBlank = (value) =>
-  /_{2,}|\bfill\s+in(?:\s+the)?\s+blank\b|\bcomplete(?:s)?\s+(?:the|this)\s+(?:blank|missing\s+(?:word|term)|sentence|statement)\b|\b(?:which|what)\s+(?:word|term)\s+(?:best\s+)?completes?\s+(?:the|this)\s+(?:sentence|statement)\b/i
-    .test(String(value || ""));
-
 const newLesson = () => ({
   id: globalThis.crypto?.randomUUID?.() || `lesson-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   title: "",
   content: "",
   quiz: [],
 });
-
-const levelName = (level) =>
-  LEVEL_OPTIONS.find((option) => option.key === level)?.name || "All education levels";
-
-const getQuizQuestionError = (question) => {
-  const prompt = typeof question?.prompt === "string" ? question.prompt.trim() : "";
-  const options = Array.isArray(question?.options)
-    ? question.options.filter((option) => typeof option?.text === "string" && option.text.trim())
-    : [];
-  if (hasFillInBlank(prompt) || options.some((option) => hasFillInBlank(option.text))) {
-    return "Fill-in-the-blank questions are not supported. Use a multiple-choice question.";
-  }
-  if (!prompt) return "Add a question prompt.";
-  if (options.length < 2) return "Add at least two answer choices.";
-  if (!options.some((option) => option.id === question.correctOptionId)) {
-    return "Mark one answer choice as correct.";
-  }
-  return "";
-};
 
 const courseDescription = (description, fallback) => {
   const cleanDescription = typeof description === "string" ? description.trim() : "";
@@ -161,6 +128,8 @@ function QuizEditor({ questions = [], disabled = false, onChange }) {
 function CourseDiscussions({ courseId, lessonId, isAdmin }) {
   const [discussions, setDiscussions] = useState([]);
   const [authorNames, setAuthorNames] = useState({});
+  const [verificationFlags, setVerificationFlags] = useState(new Map());
+  const [badgeError, setBadgeError] = useState("");
   const [message, setMessage] = useState("");
   const [replyTo, setReplyTo] = useState("");
   const [authUserId, setAuthUserId] = useState("");
@@ -180,6 +149,8 @@ function CourseDiscussions({ courseId, lessonId, isAdmin }) {
     setError("");
     setDiscussions([]);
     setAuthorNames({});
+    setVerificationFlags(new Map());
+    setBadgeError("");
     try {
       const [{ data: userData, error: userError }, { data, error: discussionError }] = await Promise.all([
         supabase.auth.getUser(),
@@ -204,8 +175,17 @@ function CourseDiscussions({ courseId, lessonId, isAdmin }) {
         names = Object.fromEntries((authorRows || [])
           .map((row) => [row.author_id, row.display_name]));
       }
+      let flags = new Map();
+      try {
+        flags = await fetchStudentVerificationFlags(supabase, authorIds);
+      } catch (verificationError) {
+        setBadgeError(
+          `Verified discussion names could not be loaded: ${verificationError.message || "Please try again."}`,
+        );
+      }
       setAuthUserId(userData.user?.id || "");
       setAuthorNames(names);
+      setVerificationFlags(flags);
       setDiscussions(discussionRows);
     } catch (loadError) {
       setError(`Lesson discussion could not be loaded: ${loadError.message || "Supabase request failed."}`);
@@ -292,6 +272,12 @@ function CourseDiscussions({ courseId, lessonId, isAdmin }) {
     const name = authorNames[authorId] || (authorId === authUserId ? "You" : "Course member");
     return authorId === authUserId && name !== "You" ? `${name} (you)` : name;
   };
+  const authorNameWithBadge = (authorId) => (
+    <>
+      {authorLabel(authorId)}
+      {verificationFlags.get(authorId)?.isVerified && <StudentVerifiedBadge />}
+    </>
+  );
   return (
     <section className="courses-discussions" aria-labelledby={`discussion-${lessonId}`}>
       <div>
@@ -300,12 +286,13 @@ function CourseDiscussions({ courseId, lessonId, isAdmin }) {
         <p>Ask a question about this lesson or reply to a classmate.</p>
       </div>
       {error && <div className="alert alert-warning" role="alert">{error}</div>}
+      {badgeError && <div className="alert alert-warning" role="status">{badgeError}</div>}
       {loading ? <p role="status">Loading lesson discussion...</p> : (
         <div className="courses-discussion-list">
           {roots.map((root) => (
             <article className={`courses-discussion ${root.is_hidden ? "is-hidden" : ""}`} key={root.id}>
               <p>{root.body}</p>
-              <small>{authorLabel(root.author_id)} · {new Date(root.created_at).toLocaleString()}</small>
+              <small>{authorNameWithBadge(root.author_id)} · {new Date(root.created_at).toLocaleString()}</small>
               <div className="courses-discussion-actions">
                 {!root.is_hidden && (
                   <button className="btn btn-outline courses-discussion-action" type="button"
@@ -329,7 +316,7 @@ function CourseDiscussions({ courseId, lessonId, isAdmin }) {
               {discussions.filter((reply) => reply.parent_id === root.id).map((reply) => (
                 <div className={`courses-discussion-reply ${reply.is_hidden ? "is-hidden" : ""}`} key={reply.id}>
                   <p>{reply.body}</p>
-                  <small>{authorLabel(reply.author_id)} · {new Date(reply.created_at).toLocaleString()}</small>
+                  <small>{authorNameWithBadge(reply.author_id)} · {new Date(reply.created_at).toLocaleString()}</small>
                   {isAdmin && (
                     <button className="btn btn-outline" type="button" onClick={() => toggleHidden(reply)}>
                       {reply.is_hidden ? "Restore" : "Hide"}
@@ -369,9 +356,9 @@ function CourseCover({ course, imageUrls }) {
   const imagePath = course.cover_image_path;
   const imageUrl = course.coverImage?.previewUrl
     || (imagePath && imageUrls?.[imagePath]) || "";
-  const subject = course.subject?.trim() || levelName(course.education_level);
+  const subject = course.subject?.trim() || "Course";
   return (
-    <div className={`courses-cover ${imageUrl ? "has-image" : `courses-cover-${course.education_level || "all"}`}`}
+    <div className={`courses-cover ${imageUrl ? "has-image" : "courses-cover-all"}`}
       role="img" aria-label={`${course.title || "Course"} cover${subject ? `: ${subject}` : ""}`}>
       {!imageUrl && (
         <div className="courses-cover-artwork" aria-hidden="true">
@@ -504,14 +491,6 @@ const downloadLessonNotes = (course, lesson) => {
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
 };
 
-const QUIZ_STOP_WORDS = new Set(
-  "about after again against all also among another any are because been before being between both but can could did does doing down during each few for from further had has have having here hers herself him himself his how into its itself just more most nor not off once only other our ours ourselves out over own same she should some such than that the their theirs them themselves then there these they this those through too under until very was were what when where which while who whom why will with would you your".split(" "),
-);
-
-const courseTextTerms = (text) => (text.match(/\b[A-Za-z][A-Za-z'-]{3,}\b/g) || [])
-  .filter((term) => !QUIZ_STOP_WORDS.has(term.toLowerCase()));
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 const LESSON_SECTION_HEADINGS = new Map([
   ["LEARNING OUTCOMES", "Learning outcomes"],
   ["TEACH", "Learn the concept"],
@@ -631,83 +610,6 @@ const renderCourseLessonContent = (content) => {
   );
 };
 
-const generateCourseQuiz = (course) => {
-  const lessons = Array.isArray(course?.lessons) ? course.lessons : [];
-  const sentences = lessons.flatMap((lesson, lessonIndex) => {
-    const text = String(lesson?.content || "")
-      .replace(/<[^>]*>/g, " ")
-      .replace(/&nbsp;|&#160;/gi, " ")
-      .replace(/&amp;/gi, "&")
-      .replace(/&quot;|&#34;/gi, '"')
-      .replace(/&#39;|&apos;/gi, "'");
-    return (text.match(/[^.!?\n]+[.!?]?/g) || [])
-      .map((sentence) => ({
-        lessonIndex,
-        lessonTitle: lesson.title || `Lesson ${lessonIndex + 1}`,
-        text: sentence.trim().replace(/\s+/g, " "),
-      }))
-      .filter(({ text: sentence }) => {
-        const wordCount = sentence.split(/\s+/).length;
-        return wordCount >= 7 && wordCount <= 40 && !hasFillInBlank(sentence);
-      });
-  });
-  const allTerms = [...new Map([
-    ...sentences.flatMap(({ text }) => courseTextTerms(text)),
-    ...lessons.flatMap((lesson) => courseTextTerms(lesson.title || "")),
-    ...courseTextTerms(course?.subject || ""),
-  ].map((term) => [term.toLowerCase(), term])).values()];
-  const generatedQuestions = [];
-
-  const instructorQuestions = lessons.flatMap((lesson, lessonIndex) =>
-    (Array.isArray(lesson.quiz) ? lesson.quiz : [])
-      .filter((question) => !getQuizQuestionError(question))
-      .map((question, questionIndex) => ({
-        ...normalizeQuizQuestion(question),
-        id: `instructor-${lessonIndex}-${questionIndex}`,
-      })),
-  );
-
-  sentences.forEach((sentence, sentenceIndex) => {
-    if (generatedQuestions.length >= 10) return;
-    const sentenceTerms = new Set(courseTextTerms(sentence.text).map((term) => term.toLowerCase()));
-    const answerTerm = courseTextTerms(sentence.text)
-      .sort((a, b) => b.length - a.length)
-      .find((term) => (sentence.text.match(
-        new RegExp(`\\b${escapeRegExp(term)}\\b`, "gi"),
-      ) || []).length === 1);
-    if (!answerTerm) return;
-
-    const distractors = allTerms.filter((term) =>
-      term.toLowerCase() !== answerTerm.toLowerCase()
-      && !sentenceTerms.has(term.toLowerCase()))
-      .map((term) => sentence.text.replace(
-        new RegExp(`\\b${escapeRegExp(answerTerm)}\\b`, "i"),
-        term,
-      ))
-      .filter((statement, index, statements) =>
-        statement !== sentence.text && statements.indexOf(statement) === index);
-    const options = [sentence.text, ...distractors.slice(0, 3)];
-    if (options.length < 2) return;
-    const answerIndex = generatedQuestions.length % options.length;
-    const positionedOptions = [...options];
-    const [answer] = positionedOptions.splice(0, 1);
-    positionedOptions.splice(answerIndex, 0, answer);
-
-    generatedQuestions.push({
-      id: `generated-${sentence.lessonIndex}-${sentenceIndex}`,
-      prompt: `Which statement is accurate according to "${sentence.lessonTitle}"?`,
-      explanation: sentence.text,
-      options: positionedOptions.map((text, optionIndex) => ({
-        id: `generated-${sentence.lessonIndex}-${sentenceIndex}-option-${optionIndex}`,
-        text,
-      })),
-      correctOptionId: `generated-${sentence.lessonIndex}-${sentenceIndex}-option-${answerIndex}`,
-    });
-  });
-
-  return [...instructorQuestions, ...generatedQuestions].slice(0, 10);
-};
-
 const createCourseDraft = (course) => ({
   title: typeof course?.title === "string" ? course.title : "",
   description: typeof course?.description === "string" ? course.description : "",
@@ -770,9 +672,6 @@ export default function CoursesPage({
 }) {
   const isAdmin = mode === "admin";
   const studentId = studentData?.id;
-  const inferredLevel = getLearningLevelFromClass(
-    studentData?.class || studentData?.class_name || "",
-  );
   const [courses, setCourses] = useState([]);
   const [courseImageUrls, setCourseImageUrls] = useState({});
   const [enrollments, setEnrollments] = useState([]);
@@ -787,10 +686,8 @@ export default function CoursesPage({
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
-  const [importEducationLevel, setImportEducationLevel] = useState(inferredLevel || "all");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [levelFilter, setLevelFilter] = useState(inferredLevel || "all");
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [progressFilter, setProgressFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -1151,8 +1048,6 @@ export default function CoursesPage({
     const query = search.trim().toLowerCase();
     const filteredCourses = courses.filter((course) => {
       if (!isAdmin && !course.is_published) return false;
-      const matchesLevel = levelFilter === "all" || course.education_level === "all"
-        || course.education_level === levelFilter;
       const matchesSubject = subjectFilter === "all" || course.subject?.trim() === subjectFilter;
       const lessonText = (course.lessons || []).flatMap((lesson) => [
         lesson.title,
@@ -1161,7 +1056,7 @@ export default function CoursesPage({
       ]).join(" ");
       const matchesSearch = !query
         || `${course.title} ${course.description} ${course.subject} ${lessonText}`.toLowerCase().includes(query);
-      if (!matchesLevel || !matchesSubject || !matchesSearch) return false;
+      if (!matchesSubject || !matchesSearch) return false;
       if (isAdmin || progressFilter === "all") return true;
 
       const enrollment = enrollmentByCourse.get(course.id);
@@ -1180,7 +1075,7 @@ export default function CoursesPage({
       const dateB = Date.parse(courseB.created_at || "") || 0;
       return sortBy === "oldest" ? dateA - dateB : dateB - dateA;
     });
-  }, [courses, isAdmin, levelFilter, progressFilter, search, sortBy, subjectFilter, enrollmentByCourse, completedByEnrollment]);
+  }, [courses, isAdmin, progressFilter, search, sortBy, subjectFilter, enrollmentByCourse, completedByEnrollment]);
   const subjectOptions = useMemo(
     () => [...new Set(courses
       .filter((course) => isAdmin || course.is_published)
@@ -1241,7 +1136,7 @@ export default function CoursesPage({
   const nextLesson = activeLessonIndex >= 0
     ? activeCourse?.lessons?.[activeLessonIndex + 1]
     : null;
-  const studentDisplayName = studentData?.full_name || studentData?.name || "Student";
+  const studentDisplayName = getUserDisplayName(studentData, "Student");
   const lessonQuizPreview = useMemo(
     () => activeCourse && activeLesson
       ? generateCourseQuiz({ ...activeCourse, lessons: [activeLesson] })
@@ -1364,7 +1259,6 @@ export default function CoursesPage({
     title: "",
     description: "",
     subject: "",
-    education_level: "all",
     is_published: true,
     due_at: "",
     prerequisites: [],
@@ -1579,7 +1473,7 @@ export default function CoursesPage({
       pdf.text("This certifies that", pageWidth / 2, 78, { align: "center" });
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(24);
-      pdf.text(studentData?.full_name || studentData?.name || "Student", pageWidth / 2, 98, {
+      pdf.text(studentDisplayName, pageWidth / 2, 98, {
         align: "center",
         maxWidth: pageWidth - 50,
       });
@@ -1646,7 +1540,7 @@ export default function CoursesPage({
         title: editingCourse.title.trim(),
         description: editingCourse.description.trim(),
         subject: editingCourse.subject.trim(),
-        education_level: editingCourse.education_level,
+        education_level: "all",
         is_published: editingCourse.is_published,
         due_at: editingCourse.due_at ? new Date(editingCourse.due_at).toISOString() : null,
         prerequisites: prerequisites.filter((id) => id !== editingCourse.id),
@@ -1809,11 +1703,6 @@ export default function CoursesPage({
       setError("Selected course images exceed the 20 MB import limit. Remove some images or choose smaller files.");
       return;
     }
-    if (!LEVEL_OPTIONS.some((level) => level.key === importEducationLevel)) {
-      setError("Choose a valid education level before importing.");
-      return;
-    }
-
     setSaving(true);
     setError("");
     setNotice("");
@@ -1871,7 +1760,7 @@ export default function CoursesPage({
           title: course.title.trim(),
           description: course.description.trim(),
           subject: course.subject.trim(),
-          education_level: importEducationLevel,
+          education_level: "all",
           is_published: course.is_published,
           due_at: course.due_at ? new Date(course.due_at).toISOString() : null,
           prerequisites: (course.prerequisites || []).filter(Boolean),
@@ -2137,15 +2026,6 @@ export default function CoursesPage({
   const courseFilters = (
     <div className="courses-filters">
       <label>
-        Education level
-        <select className="form-control" value={levelFilter} onChange={(event) => {
-          setLevelFilter(event.target.value);
-          setSubjectFilter("all");
-        }}>
-          {LEVEL_OPTIONS.map((level) => <option key={level.key} value={level.key}>{level.name}</option>)}
-        </select>
-      </label>
-      <label>
         Subject
         <select className="form-control" value={subjectFilter}
           onChange={(event) => setSubjectFilter(event.target.value)}>
@@ -2186,7 +2066,18 @@ export default function CoursesPage({
   );
 
   if (loading) {
-    return <div className="portal-loading" role="status">Loading courses...</div>;
+    return (
+      <div className="courses-page fade-in">
+        <header className="courses-hero">
+          <div>
+            <span className="courses-eyebrow">{isAdmin ? "ACADEMIC MANAGEMENT" : "LEARN AT YOUR PACE"}</span>
+            <h1>{isAdmin ? "Courses" : "Courses & learning"}</h1>
+            <p>{isAdmin ? "Create courses, organize lessons, and manage the learning library." : "Explore courses, register, study lessons, and track your progress."}</p>
+          </div>
+        </header>
+        <PageLoadingSkeleton title="courses" />
+      </div>
+    );
   }
 
   return (
@@ -2248,14 +2139,7 @@ export default function CoursesPage({
       )}
       {isAdmin && (
         <div className="courses-import-help">
-          <label>
-            Education level for this import
-            <select className="form-control" value={importEducationLevel}
-              onChange={(event) => setImportEducationLevel(event.target.value)}>
-              {LEVEL_OPTIONS.map((level) => <option key={level.key} value={level.key}>{level.name}</option>)}
-            </select>
-          </label>
-          <span>Selected level applies to every imported course. JSON arrays, PDF, and DOCX are accepted; scanned PDFs need OCR.</span>
+          <span>Import course data from JSON, PDF, or DOCX; scanned PDFs need OCR.</span>
           <button className="btn btn-outline" type="button" onClick={downloadCourseTemplate}>
             Download JSON template
           </button>
@@ -2465,12 +2349,6 @@ export default function CoursesPage({
                   <input className="form-control" value={editingCourse.subject}
                     onChange={(event) => setEditingCourse({ ...editingCourse, subject: event.target.value })} />
                 </label>
-                <label>Education level
-                  <select className="form-control" value={editingCourse.education_level}
-                    onChange={(event) => setEditingCourse({ ...editingCourse, education_level: event.target.value })}>
-                    {LEVEL_OPTIONS.map((level) => <option key={level.key} value={level.key}>{level.name}</option>)}
-                  </select>
-                </label>
                 <label className="courses-publish-toggle">
                   <input type="checkbox" checked={editingCourse.is_published}
                     onChange={(event) => setEditingCourse({ ...editingCourse, is_published: event.target.checked })} />
@@ -2589,7 +2467,6 @@ export default function CoursesPage({
               <article className="card card-padded courses-card" key={course.id}>
                 <CourseCover course={course} imageUrls={courseImageUrls} />
                 <div className="courses-card-tags">
-                  <span>{levelName(course.education_level)}</span>
                   <span className={course.is_published ? "courses-status-live" : "courses-status-draft"}>
                     {course.is_published ? "Available" : "Hidden"}
                   </span>
@@ -2838,7 +2715,6 @@ export default function CoursesPage({
           </button>
           <div className="courses-player-layout">
             <aside className="card card-padded courses-lesson-list">
-              <span className="courses-eyebrow">{levelName(activeCourse.education_level)}</span>
               <h2>{activeCourse.title}</h2>
               <p>{activeCourse.description}</p>
               <p className="courses-course-duration">
@@ -3009,7 +2885,7 @@ export default function CoursesPage({
             <article><span>Average progress</span><strong>{studentProgress.average}%</strong></article>
           </section>
           <div className="courses-list-heading">
-            <h2>{levelFilter === "all" ? "Available courses" : `${levelName(levelFilter)} courses`}</h2>
+            <h2>Available courses</h2>
             <span>{visibleCourses.length} course{visibleCourses.length === 1 ? "" : "s"}   {studentProgress.enrolled} enrolled</span>
           </div>
           <div className="courses-grid">
@@ -3023,7 +2899,6 @@ export default function CoursesPage({
               return (
                 <article className="card card-padded courses-card" key={course.id}>
                   <CourseCover course={course} imageUrls={courseImageUrls} />
-                  <div className="courses-card-tags"><span>{levelName(course.education_level)}</span></div>
                   <h3>{course.title}</h3>
                   {course.subject && <div className="courses-subject">{course.subject}</div>}
                   <p>{courseDescription(course.description, "Explore the lessons in this course.")}</p>

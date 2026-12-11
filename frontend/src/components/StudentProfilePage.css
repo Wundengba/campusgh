@@ -1028,8 +1028,7 @@
   font-size: .7rem;
 }
 
-.student-profile-photo-control small,
-.student-profile-editor-note {
+.student-profile-photo-control small {
   color: #929ab0;
   font-size: .68rem;
 }
@@ -1073,10 +1072,6 @@
 .student-profile-form-grid select:disabled {
   background: #f6f7fa;
   color: #9aa2b3;
-}
-
-.student-profile-editor-note {
-  margin: 12px 0;
 }
 
 .student-profile-editor-actions {
@@ -1594,6 +1589,276 @@ body.dark-mode .student-profile-account-status.is-confirmed { color: #79d5a8; }
 .student-profile-portfolio-message { margin: 0; }
 .student-profile-portfolio-message.is-error { color: #b42318; }
 
+.student-profile-analytics {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e8eaf3;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #fcfcff, #f8f9ff);
+}
+
+.student-profile-analytics-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.student-profile-analytics-heading h4 {
+  margin: 4px 0 0;
+  color: var(--profile-ink);
+  font-size: .96rem;
+  letter-spacing: -.02em;
+}
+
+.student-profile-chart-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid #e7e9f2;
+  border-radius: 10px;
+  background: #f0f2f8;
+}
+
+.student-profile-chart-switcher button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #727c93;
+  font: inherit;
+  font-size: .69rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.student-profile-chart-switcher button[aria-pressed="true"] {
+  background: #fff;
+  color: #4f51ba;
+  box-shadow: 0 1px 5px rgba(37, 45, 80, .12);
+}
+
+.student-profile-chart-switcher button:focus-visible {
+  outline: 2px solid #6366d8;
+  outline-offset: 1px;
+}
+
+.student-profile-chart-panel {
+  display: grid;
+  min-width: 0;
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid #eceef5;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.student-profile-chart-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.student-profile-chart-title h5 {
+  margin: 0;
+  color: var(--profile-ink);
+  font-size: .78rem;
+  font-weight: 750;
+}
+
+.student-profile-chart-title > span {
+  color: #575bc3;
+  font-size: .72rem;
+  font-weight: 750;
+}
+
+.student-profile-pie-layout {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  align-items: center;
+  gap: 22px;
+  padding: 4px 6px;
+}
+
+.student-profile-pie-chart {
+  position: relative;
+  display: grid;
+  width: min(100%, 156px);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(
+    #5b5fd2 0deg var(--chart-progress),
+    #e8eaf3 var(--chart-progress) 360deg
+  );
+}
+
+.student-profile-pie-chart::before {
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+}
+
+.student-profile-pie-chart > div {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.student-profile-pie-chart strong {
+  color: #343b62;
+  font-size: 1.35rem;
+  letter-spacing: -.04em;
+}
+
+.student-profile-pie-chart span {
+  color: var(--profile-muted);
+  font-size: .66rem;
+}
+
+.student-profile-chart-legend {
+  display: grid;
+  gap: 12px;
+}
+
+.student-profile-chart-legend > div {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: #657089;
+  font-size: .72rem;
+}
+
+.student-profile-chart-legend > div > span:first-child {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.student-profile-chart-legend .is-complete { background: #5b5fd2; }
+.student-profile-chart-legend .is-remaining { background: #dfe2ed; }
+.student-profile-chart-legend strong { color: var(--profile-ink); font-size: .78rem; }
+.student-profile-chart-legend small { color: var(--profile-muted); font-size: .67rem; }
+
+.student-profile-bar-chart {
+  display: grid;
+  gap: 15px;
+}
+
+.student-profile-bar-row {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.student-profile-bar-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.student-profile-bar-label strong {
+  overflow: hidden;
+  color: #4a536b;
+  font-size: .72rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.student-profile-bar-label span {
+  flex: 0 0 auto;
+  color: #565bc1;
+  font-size: .7rem;
+  font-weight: 750;
+}
+
+.student-profile-bar-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eceef5;
+}
+
+.student-profile-bar-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5c63d6, #8b73de);
+  transition: width .25s ease;
+}
+
+.student-profile-line-chart {
+  min-width: 0;
+}
+
+.student-profile-line-chart svg {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  overflow: visible;
+}
+
+.student-profile-line-chart svg line {
+  stroke: #eceef5;
+  stroke-width: 1;
+}
+
+.student-profile-line-chart svg text {
+  fill: #8a93a7;
+  font-family: inherit;
+  font-size: 10px;
+  text-anchor: end;
+}
+
+.student-profile-line-chart svg .student-profile-line-label {
+  text-anchor: middle;
+}
+
+.student-profile-line-chart svg polyline {
+  fill: none;
+  stroke: #6267d8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.student-profile-line-chart svg circle {
+  fill: #fff;
+  stroke: #6267d8;
+  stroke-width: 3;
+}
+
+.student-profile-line-chart p {
+  margin: 4px 0 0;
+  color: var(--profile-muted);
+  font-size: .67rem;
+  text-align: center;
+}
+
+.student-profile-chart-empty {
+  margin: 0;
+  padding: 26px 12px;
+  border: 1px dashed #dfe3ef;
+  border-radius: 9px;
+  color: var(--profile-muted);
+  font-size: .75rem;
+  line-height: 1.55;
+  text-align: center;
+}
+
 .student-profile-course-list,
 .student-profile-certificates {
   display: grid;
@@ -1751,6 +2016,12 @@ body.dark-mode .student-profile-account-status.is-confirmed { color: #79d5a8; }
 
 @media (max-width: 600px) {
   .student-profile-portfolio-stats { grid-template-columns: 1fr; }
+  .student-profile-analytics { padding: 11px; }
+  .student-profile-analytics-heading { align-items: flex-start; }
+  .student-profile-chart-switcher { width: 100%; }
+  .student-profile-chart-switcher button { flex: 1 1 75px; padding: 0 6px; }
+  .student-profile-pie-layout { grid-template-columns: minmax(100px, 128px) minmax(0, 1fr); gap: 14px; }
+  .student-profile-chart-panel { padding: 11px; }
   .student-profile-sharing-options { grid-template-columns: minmax(0, 1fr); }
   .student-profile-project { flex-direction: column; }
   .student-profile-project .student-profile-secondary-button { align-self: flex-start; }
@@ -1765,10 +2036,39 @@ body.dark-mode .student-profile-project {
 }
 
 body.dark-mode .student-profile-portfolio-stats > div,
-body.dark-mode .student-profile-project-form {
+body.dark-mode .student-profile-project-form,
+body.dark-mode .student-profile-chart-panel {
   border-color: #34304d;
   background: #19192b;
 }
+
+body.dark-mode .student-profile-analytics {
+  border-color: #34304d;
+  background: linear-gradient(145deg, #171b2a, #1b1b30);
+}
+
+body.dark-mode .student-profile-chart-switcher {
+  border-color: #34304d;
+  background: #151a28;
+}
+
+body.dark-mode .student-profile-chart-switcher button[aria-pressed="true"] {
+  background: #292844;
+  color: #c4c6ff;
+}
+
+body.dark-mode .student-profile-pie-chart::before { background: #19192b; }
+body.dark-mode .student-profile-pie-chart strong,
+body.dark-mode .student-profile-chart-legend > div,
+body.dark-mode .student-profile-bar-label strong { color: #c6cee0; }
+body.dark-mode .student-profile-pie-chart { background: conic-gradient(#8988f2 0deg var(--chart-progress), #35384d var(--chart-progress) 360deg); }
+body.dark-mode .student-profile-chart-legend .is-complete { background: #8988f2; }
+body.dark-mode .student-profile-chart-legend .is-remaining,
+body.dark-mode .student-profile-bar-track { background: #35384d; }
+body.dark-mode .student-profile-line-chart svg line { stroke: #343a50; }
+body.dark-mode .student-profile-line-chart svg text { fill: #a0abc1; }
+body.dark-mode .student-profile-line-chart svg circle { fill: #19192b; }
+body.dark-mode .student-profile-chart-empty { border-color: #3a4155; }
 
 body.dark-mode .student-profile-portfolio-form > label,
 body.dark-mode .student-profile-project-form > label,

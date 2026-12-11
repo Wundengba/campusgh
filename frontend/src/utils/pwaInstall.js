@@ -1,5 +1,19 @@
+export const PWA_UPDATE_READY_EVENT = "campus-pwa-update-ready";
+export const PWA_INSTALL_PROMPT_READY_EVENT = "campus-pwa-install-prompt-ready";
+
+export function getDeferredPwaInstallPrompt() {
+  return typeof window === "undefined" ? null : window.__campusInstallPrompt || null;
+}
+
+export function clearDeferredPwaInstallPrompt() {
+  if (typeof window !== "undefined") window.__campusInstallPrompt = null;
+}
+
 export function getPwaInstallInstructions(userAgent = "", platform = "", maxTouchPoints = 0) {
   const agent = `${userAgent} ${platform}`;
+  if (/electron/i.test(userAgent) || /\bcode\/\d/i.test(userAgent)) {
+    return "This in-app browser can't install CampusGhana. Open the site in Chrome or Edge to install it.";
+  }
   if (/iphone|ipad|ipod/i.test(agent) || (/macintosh/i.test(agent) && maxTouchPoints > 1)) {
     return "Tap your browser's Share button, then choose Add to Home Screen.";
   }

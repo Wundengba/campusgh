@@ -1,0 +1,291 @@
+.admin-demographics-page {
+  display: grid;
+  gap: 16px;
+  color: var(--text);
+}
+
+.admin-demographics-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(22px, 3vw, 32px);
+  border: 1px solid var(--border);
+  border-left: 4px solid #7c3aed;
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 92% 8%, rgb(124 58 237 / 10%), transparent 260px),
+    linear-gradient(120deg, var(--surface), var(--bg));
+  box-shadow: var(--shadow);
+}
+
+.admin-demographics-header .page-title {
+  margin: 7px 0 0;
+  color: var(--text);
+  font-size: clamp(1.55rem, 3vw, 2.15rem);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: 1.1;
+}
+
+.admin-demographics-header .page-sub {
+  max-width: 700px;
+  margin: 9px 0 0;
+  color: var(--text3);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.admin-demographics-eyebrow {
+  color: #7c3aed;
+  font-size: .67rem;
+  font-weight: 800;
+  letter-spacing: .13em;
+}
+
+.admin-demographics-filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.admin-demographics-filters label {
+  display: grid;
+  min-width: 150px;
+  gap: 6px;
+  color: var(--text2);
+  font-size: .74rem;
+  font-weight: 700;
+}
+
+.admin-demographics-filters .form-control {
+  min-height: 40px;
+  color: var(--text);
+  background-color: var(--surface);
+}
+
+.admin-demographics-clear {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  color: var(--primary);
+  background: transparent;
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.admin-demographics-clear:hover {
+  text-decoration: underline;
+}
+
+.admin-demographics-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-demographics-overview article {
+  display: grid;
+  gap: 7px;
+  padding: 17px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.admin-demographics-overview article > span {
+  color: var(--text3);
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
+
+.admin-demographics-overview article > strong {
+  color: var(--text);
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.admin-demographics-overview article > small {
+  color: var(--text3);
+  font-size: .7rem;
+}
+
+.admin-demographics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 14px;
+}
+
+.admin-demographics-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.admin-demographics-card-heading {
+  margin-bottom: 16px;
+}
+
+.admin-demographics-card-heading h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: .96rem;
+  font-weight: 800;
+}
+
+.admin-demographics-card-heading p {
+  margin: 5px 0 0;
+  color: var(--text3);
+  font-size: .72rem;
+  line-height: 1.5;
+}
+
+.admin-demographics-breakdown {
+  display: grid;
+  max-height: 310px;
+  overflow: auto;
+  gap: 13px;
+  padding-right: 4px;
+}
+
+.admin-demographics-breakdown-row {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-demographics-breakdown-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text2);
+  font-size: .76rem;
+}
+
+.admin-demographics-breakdown-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-demographics-breakdown-label strong {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-demographics-bar-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.admin-demographics-bar-track > span {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #7c3aed, #a78bfa);
+  transition: width .2s ease;
+}
+
+.admin-demographics-coverage {
+  display: grid;
+  align-content: start;
+  gap: 13px;
+}
+
+.admin-demographics-coverage-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 7px 12px;
+  color: var(--text2);
+  font-size: .76rem;
+}
+
+.admin-demographics-coverage-row strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-demographics-coverage-row .admin-demographics-bar-track {
+  grid-column: 1 / -1;
+}
+
+.admin-demographics-privacy-note,
+.admin-demographics-empty,
+.admin-demographics-loading {
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 11px;
+  color: var(--text3);
+  background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+  font-size: .77rem;
+  line-height: 1.55;
+}
+
+.admin-demographics-privacy-note {
+  margin: 2px 0 0;
+}
+
+.admin-demographics-no-results {
+  display: grid;
+  gap: 5px;
+}
+
+.admin-demographics-no-results strong {
+  color: var(--text);
+}
+
+@media (max-width: 900px) {
+  .admin-demographics-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-demographics-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-demographics-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-demographics-filters label {
+    min-width: 0;
+  }
+
+  .admin-demographics-clear {
+    justify-self: start;
+  }
+
+  .admin-demographics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 390px) {
+  .admin-demographics-overview,
+  .admin-demographics-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

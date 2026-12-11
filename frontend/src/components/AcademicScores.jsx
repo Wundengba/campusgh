@@ -2,6 +2,9 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { SUBJECTS } from "../data/demoData.js";
 import { SettingsContext } from "../context/SettingsContext.js";
 import { supabase } from "../lib/supabaseClient.js";
+import { fetchStudentVerificationFlags } from "../utils/verificationBadge.js";
+import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
 import styles from "./AcademicScores.module.css";
 
 export default function AcademicScores() {
@@ -14,6 +17,8 @@ export default function AcademicScores() {
   const [selectedSubjects, setSelectedSubjects] = useState(SUBJECTS);
   const [teacherSubjectError, setTeacherSubjectError] = useState("");
   const [scores, setScores] = useState([]);
+  const [verificationFlags, setVerificationFlags] = useState(new Map());
+  const [verificationWarning, setVerificationWarning] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -83,7 +88,7 @@ export default function AcademicScores() {
           await Promise.all([
             supabase
               .from("students")
-              .select("id, full_name, index_number")
+              .select("id, auth_user_id, full_name, display_name, index_number")
               .order("full_name", { ascending: true }),
             supabase
               .from("scores")
@@ -96,6 +101,19 @@ export default function AcademicScores() {
         if (scoreError) throw scoreError;
         if (!active) return;
 
+        let flags = new Map();
+        try {
+          flags = await fetchStudentVerificationFlags(
+            supabase,
+            (studentRows || []).map((student) => student.auth_user_id).filter(Boolean),
+          );
+          setVerificationWarning("");
+        } catch (verificationError) {
+          setVerificationWarning(
+            `Verified student names could not be loaded: ${verificationError.message || "Please try again."}`,
+          );
+        }
+
         const scoreMap = {};
         (scoreRows || []).forEach((row) => {
           if (!row.student_id) return;
@@ -105,7 +123,8 @@ export default function AcademicScores() {
         setScores(
           (studentRows || []).map((student) => ({
             student_id: student.id,
-            name: student.full_name || "Unnamed student",
+            auth_user_id: student.auth_user_id,
+            name: getUserDisplayName(student, "Unnamed student"),
             index: student.index_number || "",
             scores: Object.fromEntries(
               SUBJECTS.map((subject) => [
@@ -115,6 +134,7 @@ export default function AcademicScores() {
             ),
           })),
         );
+        setVerificationFlags(flags);
       } catch (fetchError) {
         if (active) {
           setError(
@@ -284,6 +304,11 @@ export default function AcademicScores() {
           {error}
         </div>
       )}
+      {verificationWarning && (
+        <div className={styles.noticeError} role="status">
+          {verificationWarning}
+        </div>
+      )}
       {teacherSubjectError && (
         <div className={styles.noticeError} role="alert">
           {teacherSubjectError}
@@ -419,7 +444,10 @@ export default function AcademicScores() {
                 {filteredScores.map((row) => (
                   <tr key={row.student_id}>
                     <th className={styles.studentCell} scope="row">
-                      <span className={styles.studentName}>{row.name}</span>
+                      <span className={styles.studentName}>
+                        {row.name}
+                        {verificationFlags.get(row.auth_user_id)?.isVerified && <StudentVerifiedBadge />}
+                      </span>
                       <span className={styles.studentId}>
                         ID: {row.index || "Not assigned"}
                       </span>

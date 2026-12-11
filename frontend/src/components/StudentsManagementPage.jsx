@@ -5,9 +5,11 @@ import { NotificationContext } from "./NotificationSystem.jsx";
 import { SettingsContext } from "../context/SettingsContext.js";
 import { useIsMobileLayout } from "../hooks/useIsMobileLayout.js";
 import { sortStudentsByIndex } from "../utils/campusData.js";
-import { GHANA_REGIONS } from "../data/demoData.js";
+import { fetchStudentVerificationFlags } from "../utils/verificationBadge.js";
 import "./VerificationApplications.css";
 import { filterVerificationApplications } from "../utils/verificationPayments.js";
+import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
 
 const normalizeParentContactValue = (value) => {
   const raw = String(value ?? "").trim();
@@ -53,7 +55,8 @@ const buildStudentDraft = (student = null) => {
   );
 
   return {
-    full_name: student?.full_name || student?.name || "",
+    full_name: getUserDisplayName(student),
+    auth_user_id: student?.auth_user_id || "",
     gender: student?.gender || "",
     index:
       generatedIndex ||
@@ -62,7 +65,6 @@ const buildStudentDraft = (student = null) => {
       student?.index_no ||
       "",
     class: student?.class || student?.class_name || "",
-    region: student?.region || "Ashanti",
     parent_contact: normalizedParentContact,
     registered_school_id:
       student?.registered_school_id != null
@@ -70,21 +72,23 @@ const buildStudentDraft = (student = null) => {
         : "",
     date_of_birth: student?.date_of_birth || "",
     // aggregate removed
-    status: student?.status || "pending",
+    status: String(student?.status || "pending").toLowerCase() === "confirmed"
+      ? "active"
+      : student?.status || "pending",
     photo_url: student?.photo_url || "",
   };
 };
 
-const getStudentEducationLevel = (student) => {
-  const explicitLevel = String(
-    student?.education_level || student?.educationLevel || student?.level || "",
-  ).toLowerCase();
-  const className = String(student?.class || student?.class_name || "").toLowerCase();
-  const level = explicitLevel || className;
-  if (/\bjhs\b|junior high/.test(level)) return "JHS";
-  if (/\bshs\b|senior high/.test(level)) return "SHS";
-  if (/university|tertiary|college/.test(level)) return "University";
-  return "Other";
+const normalizeStudentAccountStatus = (status) => {
+  const normalized = String(status || "pending").toLowerCase();
+  return normalized === "confirmed" ? "active" : normalized;
+};
+
+const getStudentAccountStatusLabel = (status) => {
+  const normalized = normalizeStudentAccountStatus(status);
+  if (normalized === "pending") return "Setup incomplete";
+  if (normalized === "suspended") return "Suspended";
+  return "Active";
 };
 
 const resolveClassOptions = (cfg) => {
@@ -188,12 +192,18 @@ function StudentEditorModal({
         </div>
         <div className="form-grid">
           <div className="form-group">
-            <label className="form-label">Full Name</label>
+            <label className="form-label">
+              {draft.auth_user_id ? "Username" : "Student name"}
+            </label>
             <input
               className="form-control"
               value={draft.full_name}
+              readOnly={Boolean(draft.auth_user_id)}
               onChange={(e) => onChange("full_name", e.target.value)}
             />
+            {draft.auth_user_id && (
+              <small>The username is used as this student's name throughout CampusGhana.</small>
+            )}
           </div>
           <div className="form-group">
             <label className="form-label">Student ID</label>
@@ -232,18 +242,6 @@ function StudentEditorModal({
               ))}
             </select>
           </div>
-          <div className="form-group">
-            <label className="form-label">Region</label>
-            <select
-              className="form-control"
-              value={draft.region}
-              onChange={(e) => onChange("region", e.target.value)}
-            >
-              {GHANA_REGIONS.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </div>
           {canAssignRegisteredSchool && (
             <div className="form-group">
               <label className="form-label">Registered School</label>
@@ -271,10 +269,9 @@ function StudentEditorModal({
               value={draft.status}
               onChange={(e) => onChange("status", e.target.value)}
             >
-              <option value="pending">pending</option>
-              <option value="confirmed">confirmed</option>
-              <option value="active">active</option>
-              <option value="suspended">suspended</option>
+              <option value="pending">Setup incomplete</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
             </select>
           </div>
           <div className="form-group">
@@ -330,7 +327,7 @@ export function StudentsPage({
   heroKicker = "Admissions Registry",
   heroTitle = "Student records, cleaned up and ready for action",
   heroSub = "Review the current intake pipeline, search across enrolled learners quickly, and move straight into adding a new student without leaving the admissions workspace.",
-  heroNote = "Live list view across configured classes and region origin.",
+  heroNote = "Live list view across configured classes.",
   directoryTitle = "Student directory",
   directorySub = "Students grouped by registered school and class. Search by name or student ID.",
   emptyRemoteMessage = "No student rows are currently available from Supabase.",
@@ -357,8 +354,6 @@ export function StudentsPage({
   const [provisioningLogins, setProvisioningLogins] = useState(false);
   const [selectedFilterSchoolId, setSelectedFilterSchoolId] = useState("");
   const [selectedFilterClassId, setSelectedFilterClassId] = useState("");
-  const [selectedLocation, setSelectedLocation] = useState("");
-  const [selectedEducationLevel, setSelectedEducationLevel] = useState("");
   const [selectedExactClass, setSelectedExactClass] = useState("");
   const [selectedStudentStatus, setSelectedStudentStatus] = useState("");
   const [viewingStudent, setViewingStudent] = useState(null);
@@ -387,7 +382,122 @@ export function StudentsPage({
   const [verificationRefundNotes, setVerificationRefundNotes] = useState({});
   const [verificationError, setVerificationError] = useState("");
   const [verificationMessage, setVerificationMessage] = useState("");
+  const [verificationFlags, setVerificationFlags] = useState(new Map());
+  const [manualVerificationError, setManualVerificationError] = useState("");
+  const [manualVerificationSavingId, setManualVerificationSavingId] = useState("");
   const { notify } = useContext(NotificationContext) || {};
+  const verificationUserIds = useMemo(
+    () => [...new Set((studentsData || []).map((student) => student.auth_user_id).filter(Boolean))],
+    [studentsData],
+  );
+  const verificationUserIdKey = verificationUserIds.join(",");
+
+  useEffect(() => {
+    let active = true;
+    if (!verificationUserIds.length) {
+      setVerificationFlags(new Map());
+      setManualVerificationError("");
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchStudentVerificationFlags(supabase, verificationUserIds)
+      .then((flags) => {
+        if (active) {
+          setVerificationFlags(flags);
+          setManualVerificationError("");
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setManualVerificationError(
+            `Verified student names could not be loaded: ${error?.message || "Please try again."}`,
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [verificationUserIdKey, studentsData]);
+
+  const verificationForStudent = (student) => {
+    const savedFlags = verificationFlags.get(student?.auth_user_id);
+    const isManuallyVerified = savedFlags?.isManuallyVerified
+      ?? student?.is_manually_verified === true;
+    const isVerified = savedFlags?.isVerified
+      ?? (isManuallyVerified && String(student?.status || "").toLowerCase() !== "suspended");
+    return { isManuallyVerified, isVerified };
+  };
+
+  const studentNameWithBadge = (student) => (
+    <>
+      {getUserDisplayName(student, "Unnamed student")}
+      {verificationForStudent(student).isVerified && <StudentVerifiedBadge />}
+    </>
+  );
+
+  const setManualVerification = async (student) => {
+    if (!supabase || !student?.id || String(student.id).startsWith("local-")) {
+      setManualVerificationError("Only saved student records can be manually verified.");
+      return;
+    }
+
+    const nextValue = !verificationForStudent(student).isManuallyVerified;
+    setManualVerificationSavingId(student.id);
+    setManualVerificationError("");
+    try {
+      const { data, error } = await supabase.rpc("set_student_manual_verification", {
+        p_student_id: student.id,
+        p_is_verified: nextValue,
+      });
+      if (error) throw error;
+      if (data !== nextValue) {
+        throw new Error("The verification service did not confirm the requested change.");
+      }
+
+      if (student.auth_user_id) {
+        setVerificationFlags((current) => {
+          const next = new Map(current);
+          const existing = next.get(student.auth_user_id) || {
+            hasApprovedApplication: false,
+          };
+          next.set(student.auth_user_id, {
+            ...existing,
+            isManuallyVerified: nextValue,
+            isVerified: String(student.status || "").toLowerCase() !== "suspended"
+              && (nextValue || existing.hasApprovedApplication),
+          });
+          return next;
+        });
+      }
+      setViewingStudent((current) => current?.id === student.id
+        ? { ...current, is_manually_verified: nextValue }
+        : current);
+      notify?.(
+        nextValue ? `${getUserDisplayName(student, "Student")} was manually verified.`
+          : `Manual verification was removed for ${getUserDisplayName(student, "student")}.`,
+        "success",
+      );
+      if (typeof onReloadStudents === "function") {
+        try {
+          await onReloadStudents();
+        } catch (refreshError) {
+          setManualVerificationError(
+            `Verification was saved, but the student list could not be refreshed: ${refreshError?.message || "Please reload the directory."}`,
+          );
+        }
+      }
+    } catch (error) {
+      setManualVerificationError(
+        `Manual verification could not be updated: ${error?.message || "Please try again."}`,
+      );
+    } finally {
+      setManualVerificationSavingId("");
+    }
+  };
+
   const filteredVerificationApplications = useMemo(
     () => filterVerificationApplications(verificationApplications, {
       status: verificationApplicationStatusFilter,
@@ -574,7 +684,7 @@ export function StudentsPage({
   const handleArchive = async (student) => {
     if (
       !window.confirm(
-        `Move '${student.full_name}' (ID: ${student.index}) to deleted accounts? It can be restored for 30 days before permanent deletion.`,
+        `Move '${getUserDisplayName(student, "Student")}' (ID: ${student.index}) to deleted accounts? It can be restored for 30 days before permanent deletion.`,
       )
     )
       return;
@@ -638,29 +748,16 @@ export function StudentsPage({
     : [];
   const searchFiltered = students.filter(
     (s) =>
-      String(s.full_name || "").toLowerCase().includes(search.toLowerCase()) ||
+      getUserDisplayName(s).toLowerCase().includes(search.toLowerCase()) ||
       String(s.index || "").toLowerCase().includes(search.toLowerCase()),
-  );
-  const studentLocationOf = (student) => {
-    const region = String(student?.region || "").trim();
-    const district = String(student?.district || "").trim();
-    return [district, region].filter(Boolean).join(", ") ||
-      String(student?.location || "").trim() ||
-      "Location not provided";
-  };
-  const locations = [...new Set(students.map(studentLocationOf))].sort((a, b) =>
-    a.localeCompare(b),
   );
   const exactClasses = [...new Set(
     students.map((student) => String(student.class || student.class_name || "").trim())
       .filter(Boolean),
   )].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const filtered = searchFiltered.filter((student) => {
-    const status = String(student.status || "pending").toLowerCase();
+    const status = normalizeStudentAccountStatus(student.status);
     return (
-      (!selectedLocation || studentLocationOf(student) === selectedLocation) &&
-      (!selectedEducationLevel ||
-        getStudentEducationLevel(student) === selectedEducationLevel) &&
       (!selectedExactClass ||
         String(student.class || student.class_name || "").trim() === selectedExactClass) &&
       (!selectedStudentStatus || status === selectedStudentStatus)
@@ -741,8 +838,8 @@ export function StudentsPage({
       .join("")
       .toUpperCase();
   // Aggregate logic removed
-  const pendingCount = students.filter(
-    (student) => student.status === "pending",
+  const setupIncompleteCount = students.filter(
+    (student) => normalizeStudentAccountStatus(student.status) === "pending",
   ).length;
   const canEditStudents = typeof onEditStudent === "function";
   const displayedStudentIds = displayedStudents.map((student) => String(student.id));
@@ -882,19 +979,25 @@ export function StudentsPage({
 
       const readyCount = results.filter((result) => result.status === "ready").length;
       const failedResults = results.filter((result) => result.status !== "ready");
+      const temporaryCredentials = results
+        .filter((result) => result.status === "ready" && result.temporary_password)
+        .map((result) => `${result.student_id}: ${result.temporary_password}`);
       setStatusModal({
         open: true,
         type: failedResults.length ? "failure" : "success",
         title: failedResults.length ? "Some Logins Need Attention" : "Student Logins Ready",
         message: [
           `${readyCount} student login${readyCount === 1 ? "" : "s"} ready.`,
+          temporaryCredentials.length
+            ? `One-time passwords — share privately; students must create their own password after first sign-in: ${temporaryCredentials.join(" | ")}. These passwords will not be shown again.`
+            : "Existing student-chosen passwords were preserved.",
           failedResults.length
             ? `${failedResults.length} failed: ${failedResults
                 .slice(0, 5)
                 .map((result) => result.message || result.student_id)
                 .join("; ")}${failedResults.length > 5 ? "; more failures not shown." : ""}`
-            : "New accounts use the recorded parent/guardian contact as their temporary password. Existing passwords were not changed.",
-        ].join(" "),
+            : "",
+        ].filter(Boolean).join(" "),
       });
     } catch (error) {
       setStatusModal({
@@ -1018,32 +1121,42 @@ export function StudentsPage({
                 />
               ) : (
                 <div className="students-avatar-placeholder" style={{ width: 64, height: 64, borderRadius: "50%" }}>
-                  {initialsFor(viewingStudent.full_name)}
+                  {initialsFor(getUserDisplayName(viewingStudent))}
                 </div>
               )}
               <div>
                 <h2 id="admin-student-profile-title" style={{ margin: 0 }}>
-                  {viewingStudent.full_name}
+                  {studentNameWithBadge(viewingStudent)}
                 </h2>
                 <div style={{ color: "#64748b", marginTop: 4 }}>
                   Student ID: {viewingStudent.index || " "}
                 </div>
+                {canEditStudents && (
+                  <button
+                    className="btn btn-outline btn-sm"
+                    type="button"
+                    disabled={manualVerificationSavingId === viewingStudent.id}
+                    onClick={() => setManualVerification(viewingStudent)}
+                    style={{ marginTop: 10 }}
+                  >
+                    {manualVerificationSavingId === viewingStudent.id
+                      ? "Updating verification..."
+                      : verificationForStudent(viewingStudent).isManuallyVerified
+                        ? "Remove manual verification"
+                        : "Verify manually"}
+                  </button>
+                )}
               </div>
             </div>
             <div className="student-profile-card-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
               {[
-                ["Status", viewingStudent.status || "pending"],
-                ["Education level", getStudentEducationLevel(viewingStudent)],
+                ["Status", getStudentAccountStatusLabel(viewingStudent.status)],
                 ["Exact class", viewingStudent.class || viewingStudent.class_name || " "],
-                ["School", schoolOf(viewingStudent)],
-                ["Region", viewingStudent.region || " "],
-                ["District", viewingStudent.district || " "],
                 ["Date of birth", viewingStudent.date_of_birth || " "],
                 ["Gender", viewingStudent.gender || " "],
                 ["Email", viewingStudent.email || " "],
                 ["Phone", viewingStudent.phone || viewingStudent.phone_number || " "],
                 ["Parent / guardian contact", parentContactOf(viewingStudent)],
-                ["Institution", viewingStudent.institution || viewingStudent.school_name || " "],
               ].map(([label, value]) => (
                 <div key={label} style={{ padding: 12, border: "1px solid #e2e8f0", borderRadius: 10 }}>
                   <div style={{ color: "#64748b", fontSize: ".8rem", marginBottom: 4 }}>{label}</div>
@@ -1099,10 +1212,10 @@ export function StudentsPage({
             </div>
           </div>
           <div className="students-summary-card">
-            <div className="students-summary-label">Pending Review</div>
-            <div className="students-summary-value">{pendingCount}</div>
+            <div className="students-summary-label">Setup Incomplete</div>
+            <div className="students-summary-value">{setupIncompleteCount}</div>
             <div className="students-summary-sub">
-              Students awaiting confirmation
+              Accounts that still need profile setup
             </div>
           </div>
         </div>
@@ -1340,6 +1453,11 @@ export function StudentsPage({
             )}
           </div>
         </div>
+        {manualVerificationError && (
+          <p className="verification-admin-message is-error" role="alert">
+            {manualVerificationError}
+          </p>
+        )}
 
         {canEditStudents && showArchivedStudents && (
           <section
@@ -1382,7 +1500,7 @@ export function StudentsPage({
                     >
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, overflowWrap: "anywhere" }}>
-                          {student.full_name || "Unnamed student"}
+                          {studentNameWithBadge(student)}
                         </div>
                         <div style={{ color: "#64748b", fontSize: ".85rem" }}>
                           ID: {student.student_index || " "}
@@ -1449,20 +1567,6 @@ export function StudentsPage({
           <div style={{ fontWeight: 700, marginBottom: 12 }}>Filter students</div>
           <div className="form-grid">
             <div className="form-group">
-              <label className="form-label" htmlFor="student-location-filter">Location</label>
-              <select id="student-location-filter" className="form-control" value={selectedLocation} onChange={(event) => setSelectedLocation(event.target.value)}>
-                <option value="">All locations</option>
-                {locations.map((location) => <option key={location} value={location}>{location}</option>)}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="student-level-filter">Education level</label>
-              <select id="student-level-filter" className="form-control" value={selectedEducationLevel} onChange={(event) => setSelectedEducationLevel(event.target.value)}>
-                <option value="">All levels</option>
-                {["JHS", "SHS", "University", "Other"].map((level) => <option key={level} value={level}>{level}</option>)}
-              </select>
-            </div>
-            <div className="form-group">
               <label className="form-label" htmlFor="student-exact-class-filter">Exact class</label>
               <select id="student-exact-class-filter" className="form-control" value={selectedExactClass} onChange={(event) => setSelectedExactClass(event.target.value)}>
                 <option value="">All classes</option>
@@ -1473,7 +1577,9 @@ export function StudentsPage({
               <label className="form-label" htmlFor="student-status-filter">Status</label>
               <select id="student-status-filter" className="form-control" value={selectedStudentStatus} onChange={(event) => setSelectedStudentStatus(event.target.value)}>
                 <option value="">All statuses</option>
-                {["pending", "active", "confirmed", "suspended"].map((status) => <option key={status} value={status}>{status === "suspended" ? "Suspended" : status[0].toUpperCase() + status.slice(1)}</option>)}
+                <option value="pending">Setup incomplete</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
               </select>
             </div>
           </div>
@@ -1583,8 +1689,7 @@ export function StudentsPage({
                     onChange={(e) => setBulkStatus(e.target.value)}
                   >
                     <option value="">No status change</option>
-                    <option value="pending">Pending</option>
-                    <option value="confirmed">Confirmed</option>
+                    <option value="pending">Setup incomplete</option>
                     <option value="active">Active</option>
                     <option value="suspended">Suspended</option>
                   </select>
@@ -1655,14 +1760,14 @@ export function StudentsPage({
                               <div className="mobile-record-identity">
                                 <div className="mobile-record-avatar">
                                   {s.photo_url ? (
-                                    <img src={s.photo_url} alt={s.full_name} />
+                                    <img src={s.photo_url} alt={getUserDisplayName(s)} />
                                   ) : (
-                                    initialsFor(s.full_name)
+                                    initialsFor(getUserDisplayName(s))
                                   )}
                                 </div>
                                 <div>
                                   <div className="mobile-record-title">
-                                    {i + 1}. {s.full_name}
+                                    {i + 1}. {studentNameWithBadge(s)}
                                   </div>
                                   <div className="mobile-record-sub">
                                     Student ID: {s.index}
@@ -1749,14 +1854,14 @@ export function StudentsPage({
                             <div className="mobile-record-identity">
                               <div className="mobile-record-avatar">
                                 {s.photo_url ? (
-                                  <img src={s.photo_url} alt={s.full_name} />
+                                  <img src={s.photo_url} alt={getUserDisplayName(s)} />
                                 ) : (
-                                  initialsFor(s.full_name)
+                                  initialsFor(getUserDisplayName(s))
                                 )}
                               </div>
                               <div>
                                 <div className="mobile-record-title">
-                                  {i + 1}. {s.full_name}
+                                  {i + 1}. {studentNameWithBadge(s)}
                                 </div>
                                 <div className="mobile-record-sub">
                                   Student ID: {s.index}
@@ -1846,14 +1951,14 @@ export function StudentsPage({
                             <div className="mobile-record-identity">
                               <div className="mobile-record-avatar">
                                 {s.photo_url ? (
-                                  <img src={s.photo_url} alt={s.full_name} />
+                                  <img src={s.photo_url} alt={getUserDisplayName(s)} />
                                 ) : (
-                                  initialsFor(s.full_name)
+                                  initialsFor(getUserDisplayName(s))
                                 )}
                               </div>
                               <div>
                                 <div className="mobile-record-title">
-                                  {i + 1}. {s.full_name}
+                                  {i + 1}. {studentNameWithBadge(s)}
                                 </div>
                                 <div className="mobile-record-sub">
                                   Student ID: {s.index}
@@ -1944,7 +2049,7 @@ export function StudentsPage({
                 </div>
               </div>
               <div className="students-table-status">
-                {pendingCount} pending review
+                {setupIncompleteCount} accounts still setting up
               </div>
             </div>
             <div className="table-wrap">
@@ -2024,18 +2129,18 @@ export function StudentsPage({
                                 {s.photo_url ? (
                                   <img
                                     src={s.photo_url}
-                                    alt={s.full_name}
+                                    alt={getUserDisplayName(s)}
                                     className="students-avatar"
                                   />
                                 ) : (
                                   <div className="students-avatar-placeholder">
-                                    {initialsFor(s.full_name)}
+                                    {initialsFor(getUserDisplayName(s))}
                                   </div>
                                 )}
                               </td>
                               <td className="students-name-cell">
-                                <strong>{s.full_name}</strong>
-                                <span>Status: {s.status || "pending"}</span>
+                                <strong>{studentNameWithBadge(s)}</strong>
+                                <span>Status: {getStudentAccountStatusLabel(s.status)}</span>
                                 <button className="btn btn-outline btn-sm" type="button" onClick={() => openStudentProfile(s)}>
                                   View profile
                                 </button>
@@ -2151,18 +2256,18 @@ export function StudentsPage({
                                   {s.photo_url ? (
                                     <img
                                       src={s.photo_url}
-                                      alt={s.full_name}
+                                      alt={getUserDisplayName(s)}
                                       className="students-avatar"
                                     />
                                   ) : (
                                     <div className="students-avatar-placeholder">
-                                      {initialsFor(s.full_name)}
+                                      {initialsFor(getUserDisplayName(s))}
                                     </div>
                                   )}
                                 </td>
                                 <td className="students-name-cell">
-                                  <strong>{s.full_name}</strong>
-                                  <span>Status: {s.status || "pending"}</span>
+                                  <strong>{studentNameWithBadge(s)}</strong>
+                                  <span>Status: {getStudentAccountStatusLabel(s.status)}</span>
                                   <button className="btn btn-outline btn-sm" type="button" onClick={() => openStudentProfile(s)}>
                                     View profile
                                   </button>
@@ -2290,18 +2395,18 @@ export function StudentsPage({
                                   {s.photo_url ? (
                                     <img
                                       src={s.photo_url}
-                                      alt={s.full_name}
+                                      alt={getUserDisplayName(s)}
                                       className="students-avatar"
                                     />
                                   ) : (
                                     <div className="students-avatar-placeholder">
-                                      {initialsFor(s.full_name)}
+                                      {initialsFor(getUserDisplayName(s))}
                                     </div>
                                   )}
                                 </td>
                                 <td className="students-name-cell">
-                                  <strong>{s.full_name}</strong>
-                                  <span>Status: {s.status || "pending"}</span>
+                                  <strong>{studentNameWithBadge(s)}</strong>
+                                  <span>Status: {getStudentAccountStatusLabel(s.status)}</span>
                                   <button className="btn btn-outline btn-sm" type="button" onClick={() => openStudentProfile(s)}>
                                     View profile
                                   </button>
@@ -2383,7 +2488,7 @@ export function StudentsPage({
               <div>
                 <div className="modal-title">Move Student to School</div>
                 <div className="modal-sub">
-                  Reassign {movingStudent?.full_name} to a registered school
+                  Reassign {getUserDisplayName(movingStudent, "Student")} to a registered school
                 </div>
               </div>
               <button className="modal-close" onClick={() => !savingMove && setMovingStudent(null)}>

@@ -19,7 +19,7 @@ export function NetworkStatusBanner() {
 
   return (
     <div className="network-status-banner" role="status" aria-live="polite">
-      You're offline. Payments, sign-in, and live updates need an internet connection.
+      You're offline. You need an internet connection.
     </div>
   );
 }

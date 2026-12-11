@@ -3,14 +3,14 @@
 
 /* School-specific color variables */
 :root {
-  --school1-primary: #1e40af;
-  --school1-secondary: #3b82f6;
-  --school1-accent: #f59e0b;
+  --school1-primary: var(--primary, #763548);
+  --school1-secondary: var(--accent, #c58d32);
+  --school1-accent: var(--kente-gold, #d7a62e);
   --school1-success: #10b981;
   --school1-warning: #f59e0b;
   --school1-error: #ef4444;
-  --school1-background: #f8fafc;
-  --school1-surface: #ffffff;
+  --school1-background: var(--bg, #fbf6ed);
+  --school1-surface: var(--surface, #fffdf8);
 }
 
 /* School 1 Dashboard Styles */
@@ -21,7 +21,7 @@
 .school1-dashboard .welcome-header {
   background: linear-gradient(135deg, var(--school1-primary) 0%, var(--school1-secondary) 100%);
   border-radius: 16px;
-  box-shadow: 0 10px 25px rgba(30, 64, 175, 0.2);
+  box-shadow: 0 10px 25px rgba(var(--primary-rgb, 118, 53, 72), 0.2);
 }
 
 .school1-dashboard .welcome-header h1 {

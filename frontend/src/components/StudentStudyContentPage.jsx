@@ -1,25 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
+import DOMPurify from "dompurify";
 import { supabase } from "../lib/supabaseClient.js";
 import {
   isPassingScore,
   PASSMARK_PERCENTAGE,
 } from "../config/assessmentSettings.js";
 import {
-  getLearningLevelFromClass,
-  getLearningLevelName,
   getLearningResourceLabel,
-  LEARNING_LEVELS,
   LEARNING_RESOURCE_TYPES,
 } from "../config/learningCatalog.js";
+import { PageLoadingSkeleton } from "./PageLoadingSkeleton.jsx";
 
 export default function StudentStudyContentPage({ studentData }) {
-  const studentClass = studentData?.class || studentData?.class_name || "";
-  const inferredLevel = getLearningLevelFromClass(studentClass);
-  const [levelOverride, setLevelOverride] = useState("");
-  const selectedLevel = inferredLevel || levelOverride;
-  const learningLevel = LEARNING_LEVELS.find(
-    (level) => level.key === selectedLevel,
-  );
   const [content, setContent] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -48,23 +40,19 @@ export default function StudentStudyContentPage({ studentData }) {
   const availableSubjects = useMemo(
     () => [...new Set(
       content
-        .filter((item) => !item.education_level || item.education_level === "all" || item.education_level === selectedLevel)
         .map((item) => item.subject)
         .filter(Boolean),
     )].sort((a, b) => a.localeCompare(b)),
-    [content, selectedLevel],
+    [content],
   );
   const filteredContent = useMemo(
     () => content.filter((item) => {
-      const matchesLevel = !item.education_level
-        || item.education_level === "all"
-        || item.education_level === selectedLevel;
       const matchesSubject = !selectedSubject || item.subject === selectedSubject;
       const matchesKind = !selectedResourceKind
         || (item.resource_kind || "lesson_notes") === selectedResourceKind;
-      return matchesLevel && matchesSubject && matchesKind;
+      return matchesSubject && matchesKind;
     }),
-    [content, selectedLevel, selectedResourceKind, selectedSubject],
+    [content, selectedResourceKind, selectedSubject],
   );
 
   const loadContent = async () => {
@@ -323,12 +311,10 @@ export default function StudentStudyContentPage({ studentData }) {
     return (
       <div className="fade-in">
         <div className="page-header">
-          <div className="page-title">{learningLevel ? `${learningLevel.label} Learning Library` : "Learning Library"}</div>
-          <div className="page-sub">Loading materials for your student level...</div>
+          <div className="page-title">Learning Library</div>
+          <div className="page-sub">Browse published learning materials.</div>
         </div>
-        <div style={{ textAlign: 'center', padding: '40px' }}>
-          <div className="spinner"></div>
-        </div>
+        <PageLoadingSkeleton title="learning materials" />
       </div>
     );
   }
@@ -336,38 +322,9 @@ export default function StudentStudyContentPage({ studentData }) {
   return (
     <div className="fade-in">
       <div className="page-header">
-        <div className="page-title">{learningLevel ? `${learningLevel.label} Learning Library` : "Learning Library"}</div>
-        <div className="page-sub">
-          {learningLevel?.description || "Choose your education level to browse its learning materials."}
-        </div>
+        <div className="page-title">Learning Library</div>
+        <div className="page-sub">Browse published learning materials.</div>
       </div>
-      <section className="learning-hub-level-picker" aria-labelledby="learning-level-heading">
-        <div className="learning-hub-level-heading">
-          <div>
-            <h2 id="learning-level-heading">Your learning path</h2>
-            <p>
-              {learningLevel
-                ? `Showing all published materials for ${learningLevel.name}${studentClass ? `   ${studentClass}` : ""}.`
-                : "Select your education level to see all materials published for that group."}
-            </p>
-          </div>
-          {!inferredLevel && (
-            <label>
-              <span>Education level</span>
-              <select
-                className="form-control"
-                value={levelOverride}
-                onChange={(event) => setLevelOverride(event.target.value)}
-              >
-                <option value="">Choose your level</option>
-                {LEARNING_LEVELS.map((level) => (
-                  <option key={level.key} value={level.key}>{level.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      </section>
       {progressError && <div className="alert alert-warning">{progressError}</div>}
       {loadError && <div className="alert alert-danger" role="alert">{loadError}</div>}
       <div className="learning-hub-filters">
@@ -417,13 +374,8 @@ export default function StudentStudyContentPage({ studentData }) {
               </div>
               <div className="test-meta">
                 <div className="test-subject">{getLearningResourceLabel(item.resource_kind)}</div>
-                <div className="test-subject">
-                  {!item.education_level || item.education_level === "all"
-                    ? learningLevel?.name || "All learning levels"
-                    : getLearningLevelName(item.education_level)}
-                </div>
                 {item.subject && <div className="test-subject">Subject: {item.subject}</div>}
-                {item.class_level && <div className="test-class">{item.education_level === "university" ? "Course:" : "Class:"} {item.class_level}</div>}
+                {item.class_level && <div className="test-class">Class / course: {item.class_level}</div>}
                 {Array.isArray(item.chapters) && item.chapters.length > 0 && (
                   <div className="test-subject">Chapters: {item.chapters.length}</div>
                 )}
@@ -458,9 +410,7 @@ export default function StudentStudyContentPage({ studentData }) {
           <div className="empty-title">
             {content.length
               ? "No materials match these filters"
-              : learningLevel
-                ? `No ${learningLevel.name} materials yet`
-                : "No shared materials are available"}
+              : "No shared materials are available"}
           </div>
           <div className="empty-subtitle">
             {content.length
@@ -481,11 +431,10 @@ export default function StudentStudyContentPage({ studentData }) {
             <div className="modal-body">
               <div style={{ marginBottom: '20px' }}>
                 <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginBottom: '16px' }}>
-                  <span><strong>Audience:</strong> {!selectedContent.education_level || selectedContent.education_level === "all" ? "All learning levels" : getLearningLevelName(selectedContent.education_level)}</span>
                   <span><strong>Material:</strong> {getLearningResourceLabel(selectedContent.resource_kind)}</span>
                   <span><strong>Type:</strong> {selectedContent.content_type}</span>
                   <span><strong>Subject:</strong> {selectedContent.subject || 'N/A'}</span>
-                  <span><strong>{selectedContent.education_level === "university" ? "Course" : "Class"}:</strong> {selectedContent.class_level || 'N/A'}</span>
+                  <span><strong>Class / course:</strong> {selectedContent.class_level || 'N/A'}</span>
                   <span><strong>Difficulty:</strong> {selectedContent.difficulty_level}</span>
                 </div>
                 <p>{selectedContent.description}</p>
@@ -522,12 +471,12 @@ export default function StudentStudyContentPage({ studentData }) {
                     <div style={{ marginBottom: 14, fontWeight: 700 }}>
                       {selectedContent.chapters[activeChapterIndex].title || `Chapter ${activeChapterIndex + 1}`}
                     </div>
-                    <div dangerouslySetInnerHTML={{ __html: selectedContent.chapters[activeChapterIndex].content || '<p>No chapter content available.</p>' }} />
+                    <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(selectedContent.chapters[activeChapterIndex].content || '<p>No chapter content available.</p>') }} />
                   </div>
                 </div>
               ) : (
                 <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '20px' }}>
-                  <div dangerouslySetInnerHTML={{ __html: selectedContent.content }} />
+                  <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(selectedContent.content || "") }} />
                 </div>
               )}
             </div>

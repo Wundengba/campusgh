@@ -1,13 +1,10 @@
 import { useContext, useEffect, useState } from "react";
 import {
   IoCallOutline,
-  IoLocationOutline,
   IoMailOutline,
-  IoSchoolOutline,
 } from "react-icons/io5";
 import { supabase } from "../lib/supabaseClient.js";
 import { SettingsContext } from "../context/SettingsContext.js";
-import { GHANA_DISTRICTS } from "../data/ghanaDistricts.js";
 import {
   buildStudentCoursePortfolio,
   calculateProfileGoalProgress,
@@ -16,24 +13,20 @@ import {
   normalizeStudentProfileProjects,
   normalizeStudentProfileSkills,
 } from "../utils/studentProfilePortfolio.js";
+import { isVerificationBadgeEligible } from "../utils/verificationBadge.js";
 import { buildVerificationCallbackMessage } from "../utils/verificationPayments.js";
 import { resizeStudentPhoto } from "../utils/studentPhoto.js";
+import {
+  getPasswordLengthError,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "../utils/passwordPolicy.js";
+import { getStudentSignupUsernameError } from "../utils/studentSignupValidation.js";
+import { getUserDisplayName } from "../utils/userDisplayName.js";
 import { StudentVerifiedBadge } from "./StudentVerifiedBadge.jsx";
 import { PasswordVisibilityInput } from "./PasswordVisibilityInput.jsx";
 import "./VerificationApplications.css";
 import "./StudentProfilePage.css";
-
-const getStudentEducationLevel = (student) => {
-  const explicitLevel = String(
-    student?.education_level || student?.educationLevel || student?.level || "",
-  ).toLowerCase();
-  const className = String(student?.class || student?.class_name || "").toLowerCase();
-  const level = explicitLevel || className;
-  if (/\bjhs\b|junior high/.test(level)) return "JHS";
-  if (/\bshs\b|senior high/.test(level)) return "SHS";
-  if (/university|tertiary|college/.test(level)) return "University";
-  return "Other";
-};
 
 const getSocialCooldownDate = (changedAt, days) => {
   if (!changedAt) return null;
@@ -82,6 +75,163 @@ function ProfileContactItem({ icon: Icon, label, value, href }) {
   );
 }
 
+function PortfolioAnalytics({ coursePortfolio, activeView, onViewChange }) {
+  const completedChapters = Number(coursePortfolio.completedChapters) || 0;
+  const totalChapters = Number(coursePortfolio.totalChapters) || 0;
+  const completedPercent = totalChapters
+    ? Math.round((completedChapters / totalChapters) * 100)
+    : 0;
+  const chartViews = [
+    { id: "distribution", label: "Pie chart" },
+    { id: "courses", label: "Bar chart" },
+    { id: "trend", label: "Line chart" },
+  ];
+  const courses = coursePortfolio.courses.map((course) => ({
+    ...course,
+    percent: course.totalLessons
+      ? Math.round((course.completedCount / course.totalLessons) * 100)
+      : 0,
+  }));
+  const quizTrend = coursePortfolio.quizTrend || [];
+  const chartTitle = activeView === "distribution"
+    ? "Chapter completion"
+    : activeView === "courses"
+      ? "Progress by course"
+      : "Quiz score trend";
+
+  return (
+    <section className="student-profile-analytics" aria-label="Learning analytics">
+      <div className="student-profile-analytics-heading">
+        <div>
+          <span className="student-profile-eyebrow">YOUR PROGRESS AT A GLANCE</span>
+          <h4>Learning analytics</h4>
+        </div>
+        <div className="student-profile-chart-switcher" role="group" aria-label="Choose chart view">
+          {chartViews.map((chart) => (
+            <button
+              key={chart.id}
+              type="button"
+              aria-pressed={activeView === chart.id}
+              onClick={() => onViewChange(chart.id)}
+            >
+              {chart.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="student-profile-chart-panel">
+        <div className="student-profile-chart-title">
+          <h5>{chartTitle}</h5>
+          {activeView === "distribution" && totalChapters > 0 && (
+            <span>{completedPercent}% complete</span>
+          )}
+        </div>
+
+        {activeView === "distribution" && (
+          totalChapters > 0 ? (
+            <div className="student-profile-pie-layout">
+              <div
+                className="student-profile-pie-chart"
+                role="img"
+                aria-label={`${completedChapters} of ${totalChapters} chapters passed, ${completedPercent}% complete`}
+                style={{ "--chart-progress": `${completedPercent * 3.6}deg` }}
+              >
+                <div>
+                  <strong>{completedPercent}%</strong>
+                  <span>complete</span>
+                </div>
+              </div>
+              <div className="student-profile-chart-legend">
+                <div><span className="is-complete" /><span>Chapters passed</span><strong>{completedChapters}</strong></div>
+                <div><span className="is-remaining" /><span>Chapters remaining</span><strong>{Math.max(0, totalChapters - completedChapters)}</strong></div>
+                <small>Across {coursePortfolio.courses.length} enrolled course{coursePortfolio.courses.length === 1 ? "" : "s"}</small>
+              </div>
+            </div>
+          ) : (
+            <p className="student-profile-chart-empty">Course completion insights will appear after you enroll in a course.</p>
+          )
+        )}
+
+        {activeView === "courses" && (
+          courses.length ? (
+            <div className="student-profile-bar-chart" role="list" aria-label="Course completion percentages">
+              {courses.map((course) => (
+                <div className="student-profile-bar-row" role="listitem" key={course.courseId}>
+                  <div className="student-profile-bar-label">
+                    <strong>{course.title}</strong>
+                    <span>{course.percent}%</span>
+                  </div>
+                  <div
+                    className="student-profile-bar-track"
+                    role="progressbar"
+                    aria-label={`${course.title} completion`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={course.percent}
+                  >
+                    <span style={{ width: `${course.percent}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="student-profile-chart-empty">Enroll in a course to compare your course progress.</p>
+          )
+        )}
+
+        {activeView === "trend" && (
+          quizTrend.length ? (
+            <div className="student-profile-line-chart">
+              <svg
+                viewBox="0 0 640 260"
+                role="img"
+                aria-label={`Monthly average quiz scores: ${quizTrend.map((point) => `${point.label} ${point.score}%`).join(", ")}`}
+              >
+                {[0, 25, 50, 75, 100].map((score) => {
+                  const y = 206 - (score / 100) * 170;
+                  return (
+                    <g key={score}>
+                      <line x1="44" x2="620" y1={y} y2={y} />
+                      <text x="34" y={y + 4}>{score}%</text>
+                    </g>
+                  );
+                })}
+                {quizTrend.length > 1 && (
+                  <polyline
+                    points={quizTrend.map((point, index) => {
+                      const x = quizTrend.length === 1
+                        ? 332
+                        : 52 + (index / (quizTrend.length - 1)) * 560;
+                      const y = 206 - (point.score / 100) * 170;
+                      return `${x},${y}`;
+                    }).join(" ")}
+                  />
+                )}
+                {quizTrend.map((point, index) => {
+                  const x = quizTrend.length === 1
+                    ? 332
+                    : 52 + (index / (quizTrend.length - 1)) * 560;
+                  const y = 206 - (point.score / 100) * 170;
+                  return (
+                    <g key={point.monthKey}>
+                      <circle cx={x} cy={y} r="5" />
+                      <text className="student-profile-line-label" x={x} y="238">{point.label}</text>
+                    </g>
+                  );
+                })}
+              </svg>
+              <p>Monthly average from saved course quiz attempts.</p>
+            </div>
+          ) : (
+            <p className="student-profile-chart-empty">Your quiz score trend will appear after you complete course quizzes.</p>
+          )
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function StudentProfile({
   user,
   studentData,
@@ -91,7 +241,7 @@ export function StudentProfile({
 }) {
   const { cfg } = useContext(SettingsContext);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [activeProfileSection, setActiveProfileSection] = useState("social");
+  const [activeProfileSection, setActiveProfileSection] = useState("profile");
   const [profileDraft, setProfileDraft] = useState({});
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState("");
@@ -111,11 +261,10 @@ export function StudentProfile({
   const [socialConnectionsLoading, setSocialConnectionsLoading] = useState(false);
   const [socialConnectionsError, setSocialConnectionsError] = useState("");
   const [socialProfileDraft, setSocialProfileDraft] = useState({
-    display_name: "",
     username: "",
     name_tags: "",
     bio: "",
-    discoverable: false,
+    discoverable: true,
   });
   const [loadingSocialProfile, setLoadingSocialProfile] = useState(true);
   const [savingSocialProfile, setSavingSocialProfile] = useState(false);
@@ -129,6 +278,7 @@ export function StudentProfile({
   const [profilePortfolioSaving, setProfilePortfolioSaving] = useState(false);
   const [profilePortfolioError, setProfilePortfolioError] = useState("");
   const [profilePortfolioMessage, setProfilePortfolioMessage] = useState("");
+  const [portfolioChartView, setPortfolioChartView] = useState("distribution");
   const [profileProjectDraft, setProfileProjectDraft] = useState({
     title: "",
     description: "",
@@ -141,11 +291,13 @@ export function StudentProfile({
     completedChapters: 0,
     totalChapters: 0,
     cgpa: null,
+    quizTrend: [],
   });
   const [coursePortfolioLoading, setCoursePortfolioLoading] = useState(true);
   const [coursePortfolioError, setCoursePortfolioError] = useState("");
   const [verificationSettings, setVerificationSettings] = useState(null);
   const [verificationApplication, setVerificationApplication] = useState(null);
+  const [hasApprovedVerificationApplication, setHasApprovedVerificationApplication] = useState(false);
   const [verificationLoading, setVerificationLoading] = useState(true);
   const [verificationBusy, setVerificationBusy] = useState(false);
   const [verificationError, setVerificationError] = useState("");
@@ -155,22 +307,32 @@ export function StudentProfile({
     full_name: "Loading profile...",
     index: "--",
     class: "--",
-    region: "--",
-    aggregate: null,
     photo_url: "",
   };
-  const initials = String(student?.full_name || user?.name || "ST")
+  const initials = String(getUserDisplayName(
+    { ...student, ...socialProfile, ...user },
+    "ST",
+  ))
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
     .join("")
     .toUpperCase();
-  const aggregateValue = isLoadingProfile || student?.aggregate == null || String(student.aggregate).trim() === ""
-    ? null
-    : Number(student.aggregate);
   const studentStatus = String(student?.status || "").toLowerCase();
   const isSuspended = studentStatus === "suspended";
+  const isVerified = isVerificationBadgeEligible(
+    hasApprovedVerificationApplication,
+    studentStatus,
+    student?.is_manually_verified === true,
+  );
+  const verificationMetricStatus = isSuspended
+    ? "Suspended"
+    : isVerified
+      ? "Confirmed"
+      : verificationApplication?.status === "pending_review"
+        ? "Pending review"
+        : null;
   const supportEmail = cfg.supportEmail || "support@campusghana.edu";
   const supportPhone = cfg.supportPhone || "+233 00 000 0000";
   const homeAddress = [
@@ -180,15 +342,12 @@ export function StudentProfile({
     student.postal_town,
     student.po_box,
   ].filter(Boolean).join(", ");
-  const locationDetails = [student.region, student.district].filter(Boolean).join(" · ");
   const profileDetails = [
-    ["Education level", student.class],
     ["Gender", student.gender],
     ["Date of birth", student.date_of_birth],
   ];
   const profileCompletionItems = getStudentProfileCompletenessItems(
     student,
-    schoolLinkedStudent,
     user?.name,
   );
   const incompleteProfileItems = profileCompletionItems.filter((item) => !item.complete);
@@ -218,14 +377,6 @@ export function StudentProfile({
   useEffect(() => {
     if (!studentData) return;
     setProfileDraft({
-      display_name: studentData.display_name || "",
-      class: getStudentEducationLevel(studentData) === "Other"
-        ? ""
-        : getStudentEducationLevel(studentData),
-      institution: studentData.institution || "",
-      region: studentData.region || "",
-      district: studentData.district || "",
-      contact_email: studentData.contact_email || "",
       personal_contact: studentData.personal_contact || "",
       home_address: studentData.home_address || "",
       home_town: studentData.home_town || "",
@@ -299,20 +450,21 @@ export function StudentProfile({
         setSocialProfileCounts(countsResult.data || null);
         setSocialProfileCountsError("");
       }
-      const nextProfile = data || null;
+      const nextProfile = data
+        ? { ...data, display_name: getUserDisplayName(data, studentData?.full_name || user?.name || "") }
+        : null;
       setSocialProfile(nextProfile);
       setSocialProfileDraft({
-        display_name: nextProfile?.display_name || studentData?.display_name || studentData?.full_name || user?.name || "",
         username: nextProfile?.username || "",
         name_tags: (nextProfile?.name_tags || []).join(", "),
         bio: nextProfile?.bio || "",
-        discoverable: nextProfile?.discoverable === true,
+        discoverable: nextProfile ? nextProfile.discoverable === true : true,
       });
       setLoadingSocialProfile(false);
     };
     loadSocialProfile();
     return () => { active = false; };
-  }, [studentData, user?.name]);
+  }, [studentData, user?.name, user?.username]);
   useEffect(() => {
     if (!studentData?.id) return undefined;
     let active = true;
@@ -372,9 +524,10 @@ export function StudentProfile({
     if (!studentData?.id) return undefined;
     let active = true;
     const loadVerificationStatus = async () => {
-      if (["confirmed", "suspended"].includes(String(studentData.status || "").toLowerCase())) {
+      if (String(studentData.status || "").toLowerCase() === "suspended") {
         setVerificationSettings(null);
         setVerificationApplication(null);
+        setHasApprovedVerificationApplication(false);
         setVerificationError("");
         setVerificationLoading(false);
         return;
@@ -386,7 +539,11 @@ export function StudentProfile({
       }
       setVerificationLoading(true);
       setVerificationError("");
-      const [settingsResult, applicationResult] = await Promise.all([
+      const [
+        settingsResult,
+        applicationResult,
+        approvedApplicationResult,
+      ] = await Promise.all([
         supabase.from("student_verification_payment_settings")
           .select("fee_pesewas, currency")
           .eq("id", 1)
@@ -397,14 +554,24 @@ export function StudentProfile({
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle(),
+        supabase.from("student_verification_applications")
+          .select("id")
+          .eq("student_id", studentData.id)
+          .eq("status", "approved")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
       ]);
       if (!active) return;
-      if (settingsResult.error || applicationResult.error) {
-        setVerificationError(getVerificationLoadMessage(settingsResult.error || applicationResult.error));
+      if (settingsResult.error || applicationResult.error || approvedApplicationResult.error) {
+        setVerificationError(getVerificationLoadMessage(
+          settingsResult.error || applicationResult.error || approvedApplicationResult.error,
+        ));
       } else {
         setVerificationSettings(settingsResult.data || null);
         setVerificationApplication(applicationResult.data || null);
-        if (applicationResult.data?.status === "approved") {
+        setHasApprovedVerificationApplication(Boolean(approvedApplicationResult.data));
+        if (approvedApplicationResult.data) {
           onProfileUpdated?.({ status: "confirmed" });
         }
       }
@@ -412,7 +579,7 @@ export function StudentProfile({
     };
     void loadVerificationStatus();
     return () => { active = false; };
-  }, [studentData?.id]);
+  }, [studentData?.id, studentData?.status]);
   useEffect(() => {
     if (!studentData?.id) return undefined;
     let active = true;
@@ -485,8 +652,6 @@ export function StudentProfile({
     setProfilePhotoPreview(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [profilePhotoFile]);
-  const profileDistricts =
-    GHANA_DISTRICTS.find((item) => item.name === profileDraft.region)?.districts || [];
   const handleProfilePhotoChange = (event) => {
     const file = event.target.files?.[0] || null;
     if (file && !file.type.startsWith("image/")) {
@@ -513,13 +678,18 @@ export function StudentProfile({
     setSavingProfile(true);
     setProfileMessage("");
     let uploadedPhotoPath = "";
+    let authUserId = "";
     try {
       const changes = { ...profileDraft };
+      delete changes.contact_email;
       const studentIndex = String(studentData.index_number || studentData.index || "").trim();
       if (profilePhotoFile) {
-        if (!studentIndex) throw new Error("Your Student ID is missing, so the profile photo cannot be saved.");
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        authUserId = sessionData?.session?.user?.id || "";
+        if (!authUserId) throw new Error("Sign in again before changing your profile photo.");
         const photoBlob = await resizeStudentPhoto(profilePhotoFile);
-        uploadedPhotoPath = `${studentIndex}/profile-${Date.now()}.jpg`;
+        uploadedPhotoPath = `${authUserId}/profile-${Date.now()}.jpg`;
         const { error: uploadError } = await supabase.storage
           .from("student-photos")
           .upload(uploadedPhotoPath, photoBlob, {
@@ -556,7 +726,9 @@ export function StudentProfile({
         try {
           const path = decodeURIComponent(new URL(studentData.photo_url).pathname)
             .split("/student-photos/")[1] || "";
-          return path.startsWith(`${studentIndex}/`) ? path : "";
+          return path.startsWith(`${authUserId}/`) || (studentIndex && path.startsWith(`${studentIndex}/`))
+            ? path
+            : "";
         } catch {
           return "";
         }
@@ -593,35 +765,46 @@ export function StudentProfile({
       if (sessionError) throw sessionError;
       const authUser = sessionData?.session?.user;
       if (!authUser) throw new Error("Sign in to update your Social profile.");
-      const displayName = socialProfileDraft.display_name.trim().slice(0, 80);
-      const username = socialProfileDraft.username.trim().replace(/^@/, "").toLowerCase() || null;
+      const username = socialProfileDraft.username.trim().replace(/^@/, "").toLowerCase();
       const nameTags = getSocialNameTags(socialProfileDraft.name_tags);
-      if (!displayName) throw new Error("Your display name cannot be empty.");
+      const usernameError = getStudentSignupUsernameError(username);
+      if (usernameError) throw new Error(usernameError);
       if (nameTags.length > 3) throw new Error("Add up to three name tags, separated by commas.");
 
       const updates = {
-        user_id: authUser.id,
-        display_name: displayName,
+        display_name: username,
         username,
         name_tags: nameTags,
         bio: socialProfileDraft.bio.trim().slice(0, 280),
         discoverable: socialProfileDraft.discoverable,
-        institution: String(studentData?.institution || studentData?.school_name || "").slice(0, 160),
-        education_level: String(studentData?.class || studentData?.class_name || "").slice(0, 80),
         avatar_url: studentData?.photo_url || null,
       };
-      const { data, error } = await supabase.from("campus_social_profiles")
-        .upsert(updates, { onConflict: "user_id" })
-        .select("user_id, display_name, username, name_tags, display_name_changed_at, username_changed_at, bio, avatar_url, discoverable")
-        .single();
+      const { data, error } = await supabase.rpc("save_campus_social_profile", {
+        p_display_name: updates.display_name,
+        p_username: updates.username,
+        p_name_tags: updates.name_tags,
+        p_bio: updates.bio,
+        p_discoverable: updates.discoverable,
+        p_institution: "",
+        p_education_level: "",
+        p_avatar_url: updates.avatar_url,
+      });
       if (error) throw error;
-      setSocialProfile(data);
+      if (!data || typeof data !== "object") {
+        throw new Error("The Social profile save returned no profile.");
+      }
+      const updatedProfile = { ...data, display_name: data.username || username };
+      setSocialProfile(updatedProfile);
       setSocialProfileDraft({
-        display_name: data.display_name || "",
         username: data.username || "",
         name_tags: (data.name_tags || []).join(", "),
         bio: data.bio || "",
         discoverable: data.discoverable === true,
+      });
+      onProfileUpdated?.({
+        username: updatedProfile.username,
+        display_name: updatedProfile.username,
+        full_name: updatedProfile.username,
       });
       setSocialProfileMessage("Social profile saved successfully.");
     } catch (error) {
@@ -685,9 +868,7 @@ export function StudentProfile({
       const sharingSectionsEnabled = profilePortfolioDraft.share_goal
         || profilePortfolioDraft.share_skills
         || profilePortfolioDraft.share_projects
-        || profilePortfolioDraft.share_achievements
-        || profilePortfolioDraft.share_institution
-        || profilePortfolioDraft.share_education_level;
+        || profilePortfolioDraft.share_achievements;
       if (profilePortfolioDraft.share_public && !socialProfileDraft.discoverable) {
         throw new Error("Make your Social profile discoverable before publishing portfolio sections.");
       }
@@ -706,8 +887,8 @@ export function StudentProfile({
         share_skills: profilePortfolioDraft.share_skills,
         share_projects: profilePortfolioDraft.share_projects,
         share_achievements: profilePortfolioDraft.share_achievements,
-        share_institution: profilePortfolioDraft.share_institution,
-        share_education_level: profilePortfolioDraft.share_education_level,
+        share_institution: false,
+        share_education_level: false,
         share_public: profilePortfolioDraft.share_public,
       };
       const { data, error } = await supabase.from("student_profile_portfolios")
@@ -797,8 +978,9 @@ export function StudentProfile({
     }
   };
   const changePassword = async () => {
-    if (newPassword.length < 10) {
-      setPasswordMessage("Choose a password with at least 10 characters.");
+    const passwordError = getPasswordLengthError(newPassword);
+    if (passwordError) {
+      setPasswordMessage(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -813,7 +995,10 @@ export function StudentProfile({
     setPasswordMessage("");
     const { error } = await supabase.auth.updateUser({
       password: newPassword,
-      data: { campus_student_password_changed: true },
+      data: {
+        campus_student_password_changed: true,
+        campus_student_password_setup_required: false,
+      },
     });
     if (error) {
       setPasswordMessage(`Password was not changed: ${error.message}`);
@@ -892,15 +1077,18 @@ export function StudentProfile({
               <div className="student-profile-identity-body">
                 <div className="student-profile-avatar">
                   {student.photo_url ? (
-                    <img src={student.photo_url} alt={student.full_name || "Student"} />
+                    <img
+                      src={student.photo_url}
+                      alt={getUserDisplayName({ ...student, ...socialProfile, ...user }, "Student")}
+                    />
                   ) : (
                     initials || "ST"
                   )}
                 </div>
                 <div className="student-profile-identity-copy">
                   <h2>
-                    {socialProfile?.display_name || student.display_name || student.full_name || user?.name || "Student"}
-                    {studentStatus === "confirmed" && !isSuspended && (
+                    {getUserDisplayName({ ...student, ...socialProfile, ...user }, "Student")}
+                    {isVerified && (
                       <StudentVerifiedBadge />
                     )}
                   </h2>
@@ -955,9 +1143,9 @@ export function StudentProfile({
                               {connection.avatar_url
                                 ? <img src={connection.avatar_url} alt="" />
                                 : <span className="student-profile-connection-fallback" aria-hidden="true">
-                                    {String(connection.display_name || "ST").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                                    {String(getUserDisplayName(connection, "ST")).split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
                                   </span>}
-                              <span>{connection.display_name || "Campus student"}{connection.username && <small>@{connection.username}</small>}</span>
+                              <span>{getUserDisplayName(connection, "Campus student")}{connection.username && <small>@{connection.username}</small>}</span>
                             </button>
                           ))}
                         </div>
@@ -986,9 +1174,7 @@ export function StudentProfile({
 
           <nav className="student-profile-tabs" role="tablist" aria-label="Profile sections" onKeyDown={handleProfileTabKeyDown}>
             {[
-              ["social", "Social profile"],
-              ["about", "About"],
-              ["contact", "Contact"],
+              ["profile", "Profile"],
               ["portfolio", "Portfolio"],
               ["account", "Account"],
             ].map(([section, label]) => (
@@ -1014,46 +1200,30 @@ export function StudentProfile({
           <header className="student-profile-section-heading">
             <div>
               <span className="student-profile-eyebrow">
-                {activeProfileSection === "about" ? "STUDENT SNAPSHOT" : activeProfileSection === "contact" ? "STAY CONNECTED" : activeProfileSection === "social" ? "CAMPUS COMMUNITY" : activeProfileSection === "portfolio" ? "GOALS & ACHIEVEMENTS" : "PREFERENCES & SECURITY"}
+                {activeProfileSection === "profile" ? "YOUR CAMPUS IDENTITY" : activeProfileSection === "portfolio" ? "GOALS & ACHIEVEMENTS" : "PREFERENCES & SECURITY"}
               </span>
-              <h2>{activeProfileSection === "about" ? "About" : activeProfileSection === "contact" ? "Contact information" : activeProfileSection === "social" ? "Social profile" : activeProfileSection === "portfolio" ? "Goals & portfolio" : "Account settings"}</h2>
-              <p>{activeProfileSection === "about"
-                ? "Your academic identity and student record at a glance."
-                : activeProfileSection === "contact"
-                  ? "Your contact details and the places you call home."
-                  : activeProfileSection === "social"
-                    ? "Manage the name, username, and interests other students see."
-                    : activeProfileSection === "portfolio"
-                      ? "Set a learning goal, celebrate course progress, and choose what appears on your Social profile."
-                      : "Manage your profile, sign-in security, and account access."}</p>
+              <h2>{activeProfileSection === "profile" ? "Profile" : activeProfileSection === "portfolio" ? "Goals & portfolio" : "Account settings"}</h2>
+              <p>{activeProfileSection === "profile"
+                ? "Manage your student details, contact information, and Social identity."
+                : activeProfileSection === "portfolio"
+                  ? "Set a learning goal, celebrate course progress, and choose what appears on your Social profile."
+                  : "Manage your profile, sign-in security, and account access."}</p>
             </div>
           </header>
 
-          {activeProfileSection === "about" && (
-            <section className="student-profile-tab-panel" id="student-profile-panel-about" role="tabpanel" aria-labelledby="student-profile-tab-about">
-          <section className="student-profile-metrics" aria-label="Student summary">
-            {(student.index || student.index_number) && (
+          {activeProfileSection === "profile" && (
+            <section className="student-profile-tab-panel student-profile-profile-panel" id="student-profile-panel-profile" role="tabpanel" aria-labelledby="student-profile-tab-profile">
+          {verificationMetricStatus && (
+            <section className="student-profile-metrics" aria-label="Student summary">
               <article className="student-profile-panel student-profile-metric">
-                <span className="student-profile-metric-icon student-profile-icon-blue">ID</span>
-                <div><span>STUDENT ID</span><strong>{student.index || student.index_number}</strong></div>
+                <span className="student-profile-metric-icon student-profile-icon-violet">OK</span>
+                <div>
+                  <span>VERIFICATION</span>
+                  <strong>{verificationMetricStatus}</strong>
+                </div>
               </article>
-            )}
-            <article className="student-profile-panel student-profile-metric">
-              <span className="student-profile-metric-icon student-profile-icon-violet">OK</span>
-              <div>
-                <span>VERIFICATION</span>
-                <strong>{
-                  isSuspended ? "Suspended" : studentStatus === "confirmed" ? "Confirmed" : "Pending review"
-                }</strong>
-              </div>
-            </article>
-            {schoolLinkedStudent && Number.isFinite(aggregateValue) && (
-              <article className="student-profile-panel student-profile-metric">
-                <span className="student-profile-metric-icon student-profile-icon-green">G</span>
-                <div><span>AGGREGATE</span><strong>{aggregateValue}</strong></div>
-              </article>
-            )}
-          </section>
+            </section>
+          )}
 
           <section className="student-profile-content-grid">
             <article className="student-profile-panel student-profile-info-panel" id="student-profile-about">
@@ -1064,15 +1234,13 @@ export function StudentProfile({
                 </div>
                 {isSuspended ? (
                   <span className="student-profile-status student-profile-status-suspended">Suspended</span>
-                ) : String(student.status || "").toLowerCase() === "confirmed" ? (
-                  <span className="student-profile-status is-confirmed">Confirmed</span>
-                ) : (
-                  <span className="student-profile-status">Pending verification</span>
-                )}
+                ) : null}
               </div>
               <div className="student-profile-details-grid">
-                <ProfileDetail label="Full name" value={student.full_name || user?.name} />
-                <ProfileDetail label="Display name" value={student.display_name} />
+                <ProfileDetail
+                  label="Username"
+                  value={getUserDisplayName({ ...student, ...socialProfile, ...user })}
+                />
                 {profileDetails.map(([label, value]) => (
                   <ProfileDetail key={label} label={label} value={value} />
                 ))}
@@ -1116,11 +1284,8 @@ export function StudentProfile({
               </ul>
             </article>
           </section>
-          </section>
-          )}
 
-          {activeProfileSection === "contact" && (
-            <section className="student-profile-tab-panel student-profile-contact-panel" id="student-profile-panel-contact" role="tabpanel" aria-labelledby="student-profile-tab-contact">
+          <section className="student-profile-tab-panel student-profile-contact-panel">
               <div className="student-profile-contact-grid">
                 {(student.contact_email || student.personal_contact) && (
                   <article className="student-profile-panel student-profile-contact-card">
@@ -1143,14 +1308,10 @@ export function StudentProfile({
                     </div>
                   </article>
                 )}
-                {((schoolLinkedStudent && student.institution) || locationDetails || homeAddress) && (
+                {homeAddress && (
                   <article className="student-profile-panel student-profile-contact-card">
                     <div className="student-profile-panel-heading">
-                      <div><span className="student-profile-eyebrow">{schoolLinkedStudent ? "CAMPUS & LOCATION" : "LOCATION"}</span><h3>Where I&apos;m based</h3></div>
-                    </div>
-                    <div className="student-profile-contact-list">
-                      {schoolLinkedStudent && <ProfileContactItem icon={IoSchoolOutline} label="Institution" value={student.institution} />}
-                      <ProfileContactItem icon={IoLocationOutline} label="Region &amp; district" value={locationDetails} />
+                      <div><span className="student-profile-eyebrow">HOME DETAILS</span><h3>Home address</h3></div>
                     </div>
                     {homeAddress && <div className="student-profile-address">
                       <span className="student-profile-eyebrow">HOME ADDRESS</span>
@@ -1171,34 +1332,20 @@ export function StudentProfile({
                 </div>
               </article>
             </section>
-          )}
 
-          {activeProfileSection === "social" && (
-            <section className="student-profile-tab-panel student-profile-social-panel" id="student-profile-panel-social" role="tabpanel" aria-labelledby="student-profile-tab-social">
+            <section className="student-profile-tab-panel student-profile-social-panel">
               <article className="student-profile-panel student-profile-social-settings">
                 <div className="student-profile-panel-heading">
                   <div>
                     <span className="student-profile-eyebrow">YOUR CAMPUS IDENTITY</span>
                     <h3>Social profile settings</h3>
-                    <p>Your student photo and school details stay connected to your student profile.</p>
+                    <p>Your student photo stays connected to your student profile.</p>
                   </div>
                 </div>
                 {loadingSocialProfile ? (
                   <p className="student-profile-social-message" role="status">Loading Social profile settings...</p>
                 ) : (
                   <form className="student-profile-social-form" onSubmit={saveSocialProfile} onChange={() => setSocialProfileMessage("")}>
-                    <label>
-                      Social display name
-                      <input
-                        maxLength={80}
-                        value={socialProfileDraft.display_name}
-                        disabled={Boolean(getSocialCooldownDate(socialProfile?.display_name_changed_at, 90))}
-                        onChange={(event) => setSocialProfileDraft((current) => ({ ...current, display_name: event.target.value }))}
-                      />
-                      <small>{getSocialCooldownDate(socialProfile?.display_name_changed_at, 90)
-                        ? `You can change this again ${getSocialCooldownDate(socialProfile.display_name_changed_at, 90).toLocaleDateString()}.`
-                        : "Shown on your Social posts and profile. Change your student-record name in Account settings."}</small>
-                    </label>
                     <label>
                       Username
                       <div className="student-profile-social-username"><span>@</span><input maxLength={24} value={socialProfileDraft.username} disabled={Boolean(getSocialCooldownDate(socialProfile?.username_changed_at, 15))} onChange={(event) => setSocialProfileDraft((current) => ({ ...current, username: event.target.value.replace(/^@/, "") }))} placeholder="your_username" /></div>
@@ -1209,7 +1356,7 @@ export function StudentProfile({
                     <label>
                       Name tags
                       <input maxLength={80} value={socialProfileDraft.name_tags} onChange={(event) => setSocialProfileDraft((current) => ({ ...current, name_tags: event.target.value }))} placeholder="e.g. Technology, Football, Music" />
-                      <small>Add up to three interests. They appear below your display name on Social posts and your profile.</small>
+                      <small>Add up to three interests. They appear below your username on Social posts and your profile.</small>
                     </label>
                     <label>
                       About you
@@ -1231,6 +1378,7 @@ export function StudentProfile({
                 )}
               </article>
             </section>
+          </section>
           )}
 
           {activeProfileSection === "portfolio" && (
@@ -1243,7 +1391,7 @@ export function StudentProfile({
                   <div className="student-profile-panel-heading">
                     <div>
                       <span className="student-profile-eyebrow">LEARNING PROGRESS</span>
-                      <h3>Achievements</h3>
+                      <h3>Learning portfolio</h3>
                     </div>
                   </div>
                   <div className="student-profile-portfolio-stats">
@@ -1254,6 +1402,13 @@ export function StudentProfile({
                   <p className="student-profile-portfolio-note">
                     Course CGPA is an estimate based on saved course quiz results, not an official school result.
                   </p>
+                  {!coursePortfolioLoading && !coursePortfolioError && (
+                    <PortfolioAnalytics
+                      coursePortfolio={coursePortfolio}
+                      activeView={portfolioChartView}
+                      onViewChange={setPortfolioChartView}
+                    />
+                  )}
                   {coursePortfolioLoading ? (
                     <p className="student-profile-portfolio-message" role="status">Loading your course progress...</p>
                   ) : coursePortfolioError ? (
@@ -1419,8 +1574,6 @@ export function StudentProfile({
                     </label>
                     <div className="student-profile-sharing-options">
                       {[
-                        ["share_institution", `School or institution${student.institution ? ` (${student.institution})` : ""}`],
-                        ["share_education_level", `Education level${student.class ? ` (${student.class})` : ""}`],
                         ["share_goal", "Academic goal and target"],
                         ["share_skills", "Skills"],
                         ["share_projects", "Projects and links"],
@@ -1439,7 +1592,7 @@ export function StudentProfile({
                     {!socialProfileDraft.discoverable && (
                       <p className="student-profile-privacy-help">
                         Your Social profile is not discoverable yet. Enable it in{" "}
-                        <button type="button" className="student-profile-inline-link" onClick={() => setActiveProfileSection("social")}>Social profile settings</button>{" "}
+                        <button type="button" className="student-profile-inline-link" onClick={() => setActiveProfileSection("profile")}>Social profile settings</button>{" "}
                         before publishing a portfolio.
                       </p>
                     )}
@@ -1452,7 +1605,12 @@ export function StudentProfile({
                         </div>
                         <div>
                         <span className="student-profile-eyebrow">PUBLIC PROFILE PREVIEW</span>
-                        <h4>{socialProfileDraft.display_name || student.display_name || student.full_name || user?.name || "Student"}</h4>
+                        <h4>{getUserDisplayName({
+                          ...student,
+                          ...socialProfile,
+                          ...user,
+                          username: socialProfileDraft.username || user?.username || socialProfile?.username,
+                        }, "Student")}</h4>
                         {socialProfileDraft.username && <span>@{socialProfileDraft.username.replace(/^@/, "")}</span>}
                         </div>
                       </div>
@@ -1462,8 +1620,6 @@ export function StudentProfile({
                         </div>
                       )}
                       {socialProfileDraft.bio && <p>{socialProfileDraft.bio}</p>}
-                      {profilePortfolioDraft.share_institution && student.institution && <p>{student.institution}</p>}
-                      {profilePortfolioDraft.share_education_level && student.class && <p>{student.class}</p>}
                       {profilePortfolioDraft.share_goal && profilePortfolioDraft.goal_title && <p><strong>Goal:</strong> {profilePortfolioDraft.goal_title}</p>}
                       {profilePortfolioDraft.share_skills && previewSkills.length > 0 && (
                         <div className="student-profile-preview-tags">{previewSkills.map((skill, index) => <span key={`${skill}-${index}`}>{skill}</span>)}</div>
@@ -1475,7 +1631,7 @@ export function StudentProfile({
                         <p>{coursePortfolio.certificates.length} course certificate{coursePortfolio.certificates.length === 1 ? "" : "s"} earned</p>
                       )}
                       <p className="student-profile-privacy-note">
-                        Student ID, date of birth, contact details, and home address stay private.
+                        Date of birth, contact details, and home address stay private.
                         {profilePortfolioDraft.share_public && socialProfileDraft.discoverable
                           ? " Selected sections will be visible to signed-in students who can view your profile."
                           : " This portfolio preview is private until you enable sharing and discoverability."}
@@ -1505,10 +1661,20 @@ export function StudentProfile({
                     </div>
                   </div>
                   <div className="student-profile-account-summary">
-                    <span className={`student-profile-account-status${studentStatus === "confirmed" && !isSuspended ? " is-confirmed" : isSuspended ? " is-suspended" : ""}`}>
-                      <span aria-hidden="true" />
-                      {isSuspended ? "Account suspended" : studentStatus === "confirmed" ? "Student verified" : "Verification pending"}
-                    </span>
+                    {(isSuspended || isVerified || verificationApplication) && (
+                      <span className={`student-profile-account-status${isVerified ? " is-confirmed" : isSuspended ? " is-suspended" : ""}`}>
+                        <span aria-hidden="true" />
+                        {isSuspended
+                          ? "Account suspended"
+                          : isVerified
+                            ? "Student verified"
+                            : verificationApplication?.status === "pending_review"
+                              ? "Verification pending"
+                              : verificationApplication?.status === "declined"
+                                ? "Verification declined"
+                                : "Verification application submitted"}
+                      </span>
+                    )}
                     <p>Your student record and access are managed securely through Campus Ghana.</p>
                   </div>
                 </article>
@@ -1519,7 +1685,7 @@ export function StudentProfile({
                     <div>
                       <span className="student-profile-eyebrow">STUDENT VERIFICATION</span>
                       <h3>
-                        {studentStatus === "confirmed"
+                        {isVerified
                           ? "Verification status"
                           : isSuspended
                             ? "Verification unavailable"
@@ -1528,14 +1694,14 @@ export function StudentProfile({
                               : "Apply for verification"}
                       </h3>
                     </div>
-                    {studentStatus === "confirmed" && !isSuspended && (
+                    {isVerified && (
                       <span className="student-profile-status is-confirmed">
                         <StudentVerifiedBadge />
                         Verified
                       </span>
                     )}
                   </div>
-                  {!verificationLoading && !isSuspended && studentStatus !== "confirmed" && (
+                  {!verificationLoading && !isSuspended && !isVerified && (
                     <div className="verification-payment-actions">
                       {verificationApplication?.status !== "pending_review" && (
                         Number(verificationSettings?.fee_pesewas) > 0 ? (
@@ -1563,7 +1729,7 @@ export function StudentProfile({
                   {verificationLoading && (
                     <p className="verification-feedback" role="status">Loading verification details...</p>
                   )}
-                  {verificationError && studentStatus !== "confirmed" && !isSuspended && (
+                  {verificationError && !isVerified && !isSuspended && (
                     <p className="verification-feedback is-error" role="alert">{verificationError}</p>
                   )}
                   {verificationMessage && (
@@ -1623,15 +1789,14 @@ export function StudentProfile({
                 <div>
                   <span className="student-profile-eyebrow">PROFILE SETTINGS</span>
                   <h3>Edit your profile</h3>
-                  <p>Your name, gender, date of birth, and Student ID can only be changed by an administrator.</p>
+                  <p>Your username is managed in Campus identity. Gender and date of birth can only be changed by an administrator.</p>
                 </div>
               </div>
               <div className="student-profile-locked-details">
                 {[
-                  ["Full name", student.full_name || user?.name || " "],
+                  ["Username", getUserDisplayName({ ...student, ...socialProfile, ...user }, " ")],
                   ["Gender", student.gender || " "],
                   ["Date of birth", student.date_of_birth || " "],
-                  ["Student ID", student.index || " "],
                 ].map(([label, value]) => (
                   <div key={label}><span>{label}</span><strong>{value}</strong></div>
                 ))}
@@ -1650,12 +1815,6 @@ export function StudentProfile({
                   </div>
                 </div>
                 <div className="student-profile-form-grid">
-                  <label>Display name<input maxLength={32} value={profileDraft.display_name || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, display_name: event.target.value }))} /></label>
-                  <label>Education level<select value={profileDraft.class || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, class: event.target.value }))} required><option value="">Select education level</option>{["JHS", "SHS", "University"].map((level) => <option key={level} value={level}>{level}</option>)}</select></label>
-                  {schoolLinkedStudent && <label>Institution or school<input maxLength={180} value={profileDraft.institution || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, institution: event.target.value }))} /></label>}
-                  <label>Region<select value={profileDraft.region || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, region: event.target.value, district: "" }))}><option value="">Select region</option>{GHANA_DISTRICTS.map((region) => <option key={region.name} value={region.name}>{region.name}</option>)}</select></label>
-                  <label>District<select value={profileDraft.district || ""} disabled={!profileDraft.region} onChange={(event) => setProfileDraft((current) => ({ ...current, district: event.target.value }))}><option value="">Select district</option>{profileDraft.district && !profileDistricts.includes(profileDraft.district) && <option value={profileDraft.district}>{profileDraft.district}</option>}{[...profileDistricts].sort((a, b) => a.localeCompare(b)).map((district) => <option key={district} value={district}>{district}</option>)}</select></label>
-                  <label>Signup email address<input type="email" autoComplete="email" maxLength={254} value={profileDraft.contact_email || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, contact_email: event.target.value }))} /></label>
                   <label>Signup phone number<input type="tel" autoComplete="tel" maxLength={20} value={profileDraft.personal_contact || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, personal_contact: event.target.value }))} /></label>
                   {[
                     ["home_address", "Home address"],
@@ -1667,7 +1826,6 @@ export function StudentProfile({
                     <label key={key}>{label}<input value={profileDraft[key] || ""} onChange={(event) => setProfileDraft((current) => ({ ...current, [key]: event.target.value }))} /></label>
                   ))}
                 </div>
-                <p className="student-profile-editor-note">Your signup email is for contact and does not change your Student ID sign-in.</p>
                 <div className="student-profile-editor-actions">
                   <button className="student-profile-secondary-button" type="button" onClick={() => setEditingProfile(false)}>Cancel</button>
                   <button className="student-profile-edit-button" type="submit" disabled={savingProfile}>{savingProfile ? "Saving profile..." : "Save profile"}</button>
@@ -1681,8 +1839,8 @@ export function StudentProfile({
             <summary><span><span className="student-profile-eyebrow">ACCOUNT SECURITY</span><strong>Change password</strong></span><span className="student-profile-security-hint">Keep your account secure</span></summary>
             <p>Use a password with at least 10 characters. Your password is private and should not be shared.</p>
             <div className="student-profile-form-grid">
-              <label>New password<PasswordVisibilityInput autoComplete="new-password" minLength={10} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
-              <label>Confirm new password<PasswordVisibilityInput autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+              <label>New password<PasswordVisibilityInput autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+              <label>Confirm new password<PasswordVisibilityInput autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
             </div>
             <button className="student-profile-edit-button" type="button" onClick={changePassword} disabled={savingPassword || !newPassword || !confirmPassword}>{savingPassword ? "Changing password..." : "Update password"}</button>
             {passwordMessage && <div className="student-profile-message" role="status">{passwordMessage}</div>}
